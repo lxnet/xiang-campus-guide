@@ -5,7 +5,7 @@ import { previewRoute } from './routing.js';
 import { CampusScene } from './scene.js';
 
 const $ = selector => document.querySelector(selector);
-const state = { role:'student', view:'explore', category:'all', query:'', selected:null, currentLocation:null, panel:null, preference:'walk', from:'gate', to:'duxue', routeResult:null, routeSegment:0, catalog:[], scene:null, assistantOnline:false, busy:false };
+const state = { role:'student', view:'explore', mode:'3d', category:'all', query:'', selected:null, currentLocation:null, panel:null, preference:'walk', from:'gate', to:'duxue', routeResult:null, routeSegment:0, catalog:[], scene:null, assistantOnline:false, busy:false };
 const storageKey='xiang-campus-progress-v1';
 let toastTimer;
 let progress={};
@@ -30,9 +30,10 @@ function renderPlaces() {
   $('#clear-filter').hidden=!state.query&&state.category==='all';
   $('#place-list').innerHTML=results.length?results.map(place=>`<button class="place-item ${state.selected===place.id?'active':''}" data-place="${place.id}" aria-pressed="${state.selected===place.id}"><span class="place-icon ${tone(place)}">${icon(place.icon)}</span><span class="place-item-text"><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.zone)}${place.signageOnly?' · 待确认':' · 模型地点'}</small></span>${icon('arrow')}</button>`).join(''):`<div class="empty-state">${icon('search')}<strong>暂时没找到这个地方</strong><p>试试楼名、宿舍编号，或问问校园小向导。<br>没有资料的地点不会凭空标注。</p><button class="text-button" id="ask-no-result">把问题交给小向导 ${icon('arrow')}</button></div>`;
 }
-function setCategory(category) {
+function setCategory(category, restoreFocus=false) {
   state.category=category;state.query='';$('#place-search').value='';
   renderCategories();renderPlaces();state.scene?.setFilter(category);
+  if(restoreFocus)$(`#category-grid [data-category="${category}"]`)?.focus({preventScroll:true});
 }
 function setPanel(panel) {
   state.panel=panel;
@@ -100,8 +101,10 @@ function selectPlace(id, focus=true) {
   state.selected=id;
   state.scene?.select(id,focus);
   renderPlaces();
-  const photo=place.image?`<img src="./assets/images/${place.image}" alt="校园正门参考照片"><span class="picture-caption">附件中的正门参考照片</span>`:`${icon(place.icon)}<span class="picture-caption">模型名称 · 非实拍图片</span>`;
+  const photo=place.image?`<img src="./assets/images/${place.image}" alt="校园正门参考照片" data-place-photo><span class="picture-caption">附件中的正门参考照片</span><div class="picture-fallback" hidden>${icon(place.icon)}<span>参考照片暂时无法显示</span></div>`:`${icon(place.icon)}<span class="picture-caption">模型名称 · 非实拍图片</span>`;
   $('#detail-content').innerHTML=`<div class="detail-body"><div class="detail-picture">${photo}</div><div class="detail-category">${icon(place.icon)}${escapeHtml(place.zone)}</div><h2>${escapeHtml(place.name)}</h2><span class="tag pending">${place.signageOnly?'仅确认标牌，建筑待核实':'模型已定位 · 业务待核验'}</span><p>${escapeHtml(place.description)}</p><div class="detail-facts"><div class="detail-fact">${icon('pin')}<span>建筑入口</span><strong>尚未实地核验</strong></div><div class="detail-fact">${icon('clock')}<span>开放时间</span><strong>以校方公告为准</strong></div><div class="detail-fact">${icon('shield')}<span>通行信息</span><strong>无障碍信息待采集</strong></div></div><div class="detail-actions"><button class="primary-button" id="route-to">${icon('route')}查看到这里的路线示意</button><button class="secondary-button" id="route-from">${icon('pin')}设为路线起点</button><button class="text-button ask-place" id="ask-place">问问关于这里的信息 ${icon('arrow')}</button></div><p class="detail-source"><strong>信息依据</strong><br>${escapeHtml(place.sourceNote||`原始模型构件：${place.anchor}`)}<br>位置来源于模型，不等于已核实的实际通行入口。</p></div>`;
+  const photoNode=$('#detail-content [data-place-photo]');
+  photoNode?.addEventListener('error',()=>{photoNode.hidden=true;photoNode.closest('.detail-picture').querySelector('.picture-caption').hidden=true;photoNode.closest('.detail-picture').querySelector('.picture-fallback').hidden=false;});
   $('#route-to').addEventListener('click',()=>{state.to=id;if(state.from===id)state.from=id==='gate'?'duxue':'gate';openRoute();});
   $('#route-from').addEventListener('click',()=>{state.from=id;if(state.to===id)state.to=id==='gate'?'duxue':'gate';openRoute();});
   $('#ask-place').addEventListener('click',()=>{openChat();sendQuestion(`${place.name}有哪些已确认的信息？`);});
@@ -200,20 +203,28 @@ function welcomeChat() {
 async function sendQuestion(raw) {
   const message=String(raw).trim().slice(0,500);
   if(!message||state.busy)return;
+  const selectedPoiId=state.selected;
   state.busy=true;$('#chat-send').disabled=true;
   $('#chat-input').value='';addMessage('user',message);
-  let answer;
   try {
     if(state.assistantOnline){
-      const response=await fetch('./api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,selectedPoiId:state.selected}),signal:AbortSignal.timeout(20000)});
+      const response=await fetch('./api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,selectedPoiId}),signal:AbortSignal.timeout(20000)});
       if(!response.ok)throw new Error('assistant-unavailable');
       const data=await response.json();
-      if(typeof data.text!=='string'||!Array.isArray(data.sources)||!Array.isArray(data.actions))throw new Error('invalid-answer');
-      answer=data;
-    }else answer=answerQuestion(message,state.selected);
-  }catch{answer={...answerQuestion(message,state.selected),mode:'fallback'};}
-  addMessage('assistant',answer.text,answer.sources,answer.actions,answer.mode);
-  state.busy=false;$('#chat-send').disabled=false;
+      const validSources=Array.isArray(data.sources)&&data.sources.every(source=>source&&typeof source==='object'&&typeof source.title==='string'&&typeof source.status==='string');
+      const validActions=Array.isArray(data.actions)&&data.actions.every(action=>action&&typeof action==='object'&&!Array.isArray(action));
+      if(typeof data.text!=='string'||!data.text.trim()||!validSources||!validActions)throw new Error('invalid-answer');
+      addMessage('assistant',data.text,data.sources,data.actions,'online');
+    }else{
+      const answer=answerQuestion(message,selectedPoiId);
+      addMessage('assistant',answer.text,answer.sources,answer.actions,answer.mode);
+    }
+  }catch{
+    const answer=answerQuestion(message,selectedPoiId);
+    addMessage('assistant',answer.text,answer.sources,answer.actions,'fallback');
+  }finally{
+    state.busy=false;$('#chat-send').disabled=false;
+  }
 }
 function updateMobile(view) {document.querySelectorAll('[data-mobile]').forEach(button=>{const active=button.dataset.mobile===view;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});}
 function mobileView(view) {
@@ -225,7 +236,9 @@ function mobileView(view) {
   if(view==='map'&&currentPlace())$('#map-context-text').textContent=`当前位置 · ${currentPlace().name}`;
 }
 function setMode(mode) {
+  state.mode=mode;
   state.scene?.setMode(mode);
+  if(mode==='2d')$('#model-loading').hidden=true;
   $('#mode-3d').classList.toggle('selected',mode==='3d');$('#mode-2d').classList.toggle('selected',mode==='2d');
   $('#mode-3d').setAttribute('aria-pressed',String(mode==='3d'));$('#mode-2d').setAttribute('aria-pressed',String(mode==='2d'));
   $('#rotate-map').disabled=mode==='2d';
@@ -242,11 +255,11 @@ function bindEvents() {
   }));
   $('#place-search').addEventListener('input',event=>{state.query=event.target.value.trim();renderPlaces();});
   $('#search-form').addEventListener('submit',event=>{event.preventDefault();const first=searchPlaces(state.query,state.category,activeCatalog())[0];if(first)selectPlace(first.id);});
-  $('#category-grid').addEventListener('click',event=>{const target=event.target.closest('[data-category]');if(target)setCategory(target.dataset.category);});
+  $('#category-grid').addEventListener('click',event=>{const target=event.target.closest('[data-category]');if(target)setCategory(target.dataset.category,true);});
   $('#clear-filter').addEventListener('click',()=>setCategory('all'));
   $('#place-list').addEventListener('click',event=>{const target=event.target.closest('[data-place]');if(target)selectPlace(target.dataset.place);if(event.target.closest('#ask-no-result')){openChat();sendQuestion(state.query);}});
-  $('#close-detail').addEventListener('click',()=>{setPanel(null);$('#scene').focus({preventScroll:true});});
-  $('#close-route').addEventListener('click',()=>{setPanel(null);clearRouteState();updateLocationControls();$('#map-context-text').textContent=currentPlace()?`当前位置 · ${currentPlace().name}`:'从正门出发，校园就在眼前';$('#scene').focus({preventScroll:true});});
+  $('#close-detail').addEventListener('click',()=>{setPanel(null);updateMobile('map');$('#scene').focus({preventScroll:true});});
+  $('#close-route').addEventListener('click',()=>{setPanel(null);clearRouteState();updateLocationControls();updateMobile('map');$('#map-context-text').textContent=currentPlace()?`当前位置 · ${currentPlace().name}`:'从正门出发，校园就在眼前';$('#scene').focus({preventScroll:true});});
   $('#close-chat').addEventListener('click',()=>{setPanel(null);updateMobile('map');$('#chat-fab').focus({preventScroll:true});});
   $('#chat-fab').addEventListener('click',openChat);
   $('#chat-form').addEventListener('submit',event=>{event.preventDefault();sendQuestion($('#chat-input').value);});
@@ -287,7 +300,7 @@ function bindEvents() {
   $('#loading-fallback').addEventListener('click',()=>setMode('2d'));
   $('#zoom-in').addEventListener('click',()=>state.scene?.zoom(1.2));$('#zoom-out').addEventListener('click',()=>state.scene?.zoom(1/1.2));
   $('#rotate-map').addEventListener('click',()=>state.scene?.rotate());
-  $('#reset-map').addEventListener('click',()=>{state.scene?.reset();state.scene?.select(null,false);state.selected=null;renderPlaces();clearRouteState();if(state.scene?.fallbackHost){state.scene.fallbackZoom=1;state.scene.fallbackHost.querySelector('svg').style.transform='';}$('#map-context-text').textContent=currentPlace()?`当前位置 · ${currentPlace().name}`:'从正门出发，校园就在眼前';setPanel(null);updateLocationControls();});
+  $('#reset-map').addEventListener('click',()=>{state.scene?.reset();state.scene?.select(null,false);state.selected=null;renderPlaces();clearRouteState();$('#map-context-text').textContent=currentPlace()?`当前位置 · ${currentPlace().name}`:'从正门出发，校园就在眼前';setPanel(null);updateLocationControls();});
   document.addEventListener('keydown',event=>{
     if($('#info-dialog').open)return;
     if(event.key==='Escape'&&!$('#location-picker').hidden){closeLocationPicker();$('#change-location').focus({preventScroll:true});return;}
@@ -306,9 +319,18 @@ async function init() {
     const index=await response.json();state.catalog=bindPlaces(index);renderPlaces();
     $('#current-location-select').innerHTML=`<option value="">请选择校园地点…</option>${state.catalog.map(place=>`<option value="${place.id}">${escapeHtml(place.name)}</option>`).join('')}`;
     state.scene=new CampusScene($('#scene'),state.catalog,index,selectPlace,(status,message)=>{if(status==='fallback'){setMode('2d');notify(message);}});
+    state.scene.select(state.selected,false);
+    state.scene.setCurrentLocation(state.currentLocation);
+    state.scene.setFilter(state.category);
+    state.scene.setMode(state.mode);
+    if(state.routeResult)state.scene.showRoute(state.routeResult.nodes,state.routeSegment);
     state.scene.init();
   }catch{
-    $('#model-loading').hidden=true;$('#scene-subtitle').textContent='模型坐标加载失败，地点文字资料仍可查阅';notify('模型坐标未加载，请确认通过本地服务器或网站打开。');
+    setMode('2d');
+    $('#scene-labels').hidden=true;
+    $('#map-fallback').hidden=false;
+    $('#map-fallback').innerHTML=`<div class="empty-state">${icon('map')}<strong>模型坐标暂时无法加载</strong><p>地点文字资料仍可查阅。请确认通过本地服务器或网站打开。</p></div>`;
+    $('#scene-subtitle').textContent='模型坐标加载失败，地点文字资料仍可查阅';notify('模型坐标未加载，请确认通过本地服务器或网站打开。');
   }
   try{const response=await fetch('./api/status',{signal:AbortSignal.timeout(2500)});if(response.ok){const status=await response.json();state.assistantOnline=status.online===true;$('#assistant-mode').textContent=state.assistantOnline?'在线 AI · 依据已检索资料回答':'本地知识检索 · 非在线大模型';}}catch{}
 }

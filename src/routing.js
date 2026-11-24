@@ -2,6 +2,7 @@ export function findRoute(graph, startId, endId, { preference = 'walk', allowUnv
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   if (!nodes.has(startId) || !nodes.has(endId)) return { ok: false, reason: 'invalid-node' };
   if (!['walk','luggage','accessible'].includes(preference)) return { ok: false, reason: 'invalid-preference' };
+  if (startId === endId) return { ok: false, reason: 'same-place' };
   const adjacency = new Map(graph.nodes.map(node => [node.id, []]));
   for (const edge of graph.edges) {
     if (!nodes.has(edge.from) || !nodes.has(edge.to) || !Number.isFinite(edge.cost) || edge.cost < 0) continue;
