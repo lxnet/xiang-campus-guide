@@ -1,0 +1,12 @@
+node_modules/
+screenshots/
+coverage/
+test-results/
+playwright-report/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+向校园项目开发分工文档.md

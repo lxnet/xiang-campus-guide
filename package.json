@@ -1,0 +1,19 @@
+{
+  "name": "xiang-campus-guide",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static-first campus guide with an optional source-grounded assistant gateway",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/core.test.mjs tests/server.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs",
+    "index-model": "python scripts/extract_model.py assets/campus.glb data/model-index.json"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}

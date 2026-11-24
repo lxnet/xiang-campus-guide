@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#216453">
+  <meta name="description" content="向校园：一本可走的校园说明书。探索真实校园模型，查找地点，规划入校旅程，获取有来源的校园信息。">
+  <title>向校园 · 可走的校园说明书</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./assets/vendor/three.min.js"></script>
+  <script defer src="./assets/vendor/OrbitControls.js"></script>
+  <script defer src="./assets/vendor/GLTFLoader.js"></script>
+  <script type="module" src="./src/app.js"></script>
+</head>
+<body>
+  <a href="#place-search" class="skip-link">跳到地点搜索</a>
+  <header class="app-header">
+    <a class="brand" href="./" aria-label="向校园首页">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M8 29V13l12-6 12 6v16l-12 6z"/><path d="m8 13 12 7 12-7M20 20v15M14 10l12 7v9"/></svg></span>
+      <span><strong>向校园<span class="brand-dot">.</span></strong><small>CAMPUS, MADE SIMPLE</small></span>
+    </a>
+    <nav class="main-nav" aria-label="主导航">
+      <button class="nav-button active" data-view="explore" aria-pressed="true"><span data-icon="map"></span>探索校园</button>
+      <button class="nav-button" data-view="journey" aria-pressed="false"><span data-icon="flag"></span>我的入校</button>
+      <button class="nav-button" data-view="assistant" aria-pressed="false"><span data-icon="spark"></span>问问校园</button>
+    </nav>
+    <div class="header-actions">
+      <div class="role-switch" role="group" aria-label="选择身份">
+        <button class="selected" data-role="student" aria-pressed="true">我是新生</button>
+        <button data-role="parent" aria-pressed="false">家长</button>
+        <button data-role="visitor" aria-pressed="false">访客</button>
+      </div>
+      <button id="font-button" class="icon-button text-size" aria-label="开启大字模式" aria-pressed="false">A<span>a</span></button>
+      <button id="about-button" class="avatar-button" aria-label="关于本项目与数据来源"><span data-icon="info"></span></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar" aria-label="校园地点与入校指南">
+      <section class="sidebar-intro">
+        <span class="eyebrow">YOUR FIRST DAY, MADE EASIER</span>
+        <h1>初来乍到，<br>也能轻车熟路<span>。</span></h1>
+        <p id="role-description">从校门开始，一起认识你的新校园。</p>
+      </section>
+      <form class="search-box" id="search-form" role="search">
+        <span data-icon="search"></span>
+        <input id="place-search" type="search" placeholder="搜楼名、宿舍、食堂…" autocomplete="off" aria-label="搜索校园地点">
+        <kbd aria-hidden="true">/</kbd>
+      </form>
+      <div id="explore-content">
+        <div class="section-heading"><h2>你想去哪里</h2><span class="small-note" id="result-count"></span></div>
+        <div class="category-grid" id="category-grid" role="group" aria-label="地点分类"></div>
+        <div class="list-heading"><span id="place-list-title">认识校园，从这些地方开始</span><button id="clear-filter" class="text-button" hidden>重置</button></div>
+        <div id="place-list" class="place-list" aria-label="地点搜索结果"></div>
+      </div>
+      <section id="journey-content" hidden>
+        <div class="section-heading"><h2 id="journey-title">新生入校清单</h2><span id="journey-count" class="tag"></span></div>
+        <p class="muted journey-note">按自己的节奏来，完成一件就勾选一件。</p>
+        <div class="journey-progress"><div id="journey-progress-bar"></div></div>
+        <div id="journey-steps"></div>
+        <button id="reset-journey" class="text-button">清空本机完成记录</button>
+      </section>
+      <section id="assistant-intro" hidden>
+        <div class="section-heading"><h2>校园里的问题，尽管问</h2></div>
+        <p class="muted">地点、路线、设施、办事流程。能确认的给你依据，还不知道的如实告诉你。</p>
+        <div class="question-list" id="sidebar-questions"></div>
+        <div class="trust-note"><span data-icon="shield"></span><span>无需登录，不需要学号或身份证。<br>当前位置由你选择，不自动追踪。</span></div>
+      </section>
+      <div class="sidebar-footer"><span class="status-dot"></span><span>模型地点 · 业务信息待核验</span><button id="data-button" class="text-button" aria-label="查看数据说明">说明 <span aria-hidden="true">↗</span></button></div>
+    </aside>
+
+    <section class="map-workspace" aria-label="交互式校园地图">
+      <div class="current-location-control">
+        <button id="change-location" class="location-pill" type="button" aria-expanded="false" aria-controls="location-picker"><span class="location-pulse" aria-hidden="true"></span><span class="location-copy"><small>当前位置 · 手选</small><strong id="current-location-name">请选择你所在的地点</strong></span><span data-icon="chevron"></span></button>
+        <div id="location-picker" class="location-picker" hidden>
+          <label for="current-location-select"><strong>我目前在校园的哪里？</strong><span>请选择靠近你的校园地点，不会自动获取定位。</span></label>
+          <select id="current-location-select" aria-label="选择当前位置"></select>
+          <button id="confirm-location" class="primary-button full-width" type="button">确认当前位置 <span data-icon="check"></span></button>
+        </div>
+      </div>
+      <div class="map-topbar">
+        <div class="map-title"><span class="live-dot"></span><div><strong>校园全景</strong><span id="scene-subtitle">把陌生的地方，变成下一站</span></div></div>
+        <div class="map-mode" role="group" aria-label="地图视图"><button id="mode-3d" class="selected" aria-pressed="true">2.5D 实景</button><button id="mode-2d" aria-pressed="false">平面地图</button></div>
+      </div>
+      <div id="scene" class="scene" tabindex="0" aria-label="校园模型，使用方向键平移、加减键缩放；也可以使用左侧地点列表">
+        <div id="scene-labels" class="scene-labels"></div>
+        <div id="map-fallback" class="map-fallback" hidden></div>
+        <div id="model-loading" class="model-loading"><span class="loading-model"><i></i><i></i><i></i></span><strong>正在铺开你的校园</strong><span id="loading-progress">加载本地模型，不连接外部地图</span><button id="loading-fallback" class="text-button">先用平面地图</button></div>
+      </div>
+      <div class="map-context"><span data-icon="pin"></span><span id="map-context-text">从正门出发，校园就在眼前</span></div>
+      <div class="map-controls" aria-label="地图控制">
+        <button id="zoom-in" class="icon-button" aria-label="放大地图"><span data-icon="plus"></span></button>
+        <button id="zoom-out" class="icon-button" aria-label="缩小地图"><span data-icon="minus"></span></button>
+        <span class="control-separator"></span>
+        <button id="reset-map" class="icon-button" aria-label="恢复校园全景"><span data-icon="focus"></span></button>
+        <button id="rotate-map" class="icon-button" aria-label="切换地图朝向"><span data-icon="rotate"></span></button>
+      </div>
+      <div class="map-legend"><span><i class="legend-dot academic"></i>教学</span><span><i class="legend-dot living"></i>生活</span><span><i class="legend-dot sports"></i>运动</span><span class="legend-hint">拖动平移 · 滚轮缩放</span></div>
+      <div class="map-credit">原始校园模型 · 展示版 <button id="map-help" aria-label="查看地图数据说明"><span data-icon="info"></span></button></div>
+
+      <article class="welcome-card" id="welcome-card">
+        <div><span class="eyebrow">FIRST THINGS FIRST</span><h2>你的校园第一站</h2><p>报到、安顿、找食堂。<br>把第一天的大事，变成一小步。</p><button id="start-journey" class="primary-button">开启入校指南 <span data-icon="arrow"></span></button></div>
+        <div class="journey-art" aria-hidden="true"><span class="art-path"></span><span class="art-stop stop-one">1</span><span class="art-stop stop-two">2</span><span class="art-stop stop-three"><svg viewBox="0 0 24 24"><path d="m6 12 4 4 8-9"/></svg></span><span class="art-building"><i></i><i></i><i></i><i></i></span></div>
+      </article>
+
+      <aside class="detail-panel" id="detail-panel" aria-label="地点详情" hidden>
+        <div class="panel-heading"><span class="eyebrow" id="detail-eyebrow">PLACE NOTES</span><button class="icon-button" id="close-detail" aria-label="关闭地点详情"><span data-icon="close"></span></button></div>
+        <div id="detail-content"></div>
+      </aside>
+
+      <aside class="route-panel" id="route-panel" aria-label="路线预览" hidden>
+        <div class="panel-heading"><h2>规划下一段路</h2><button id="close-route" class="icon-button" aria-label="关闭路线规划"><span data-icon="close"></span></button></div>
+        <div class="route-fields"><label><span class="point start"></span><span class="sr-only">路线起点</span><select id="route-start" aria-label="路线起点"></select></label><button id="swap-route" class="icon-button" aria-label="交换起终点"><span data-icon="swap"></span></button><label><span class="point end"></span><span class="sr-only">路线终点</span><select id="route-end" aria-label="路线终点"></select></label></div>
+        <button id="use-current-location" class="text-button location-source" type="button"><span data-icon="pin"></span>从我的当前位置出发</button>
+        <p id="route-origin-note" class="route-origin-note">当前为手动选择起点，不代表实时位置。</p>
+        <div class="route-preferences" role="group" aria-label="通行偏好"><button data-preference="walk" class="selected" aria-pressed="true">普通步行</button><button data-preference="luggage" aria-pressed="false">行李友好</button><button data-preference="accessible" aria-pressed="false">无障碍</button></div>
+        <button id="calculate-route" class="primary-button full-width">预览路线 <span data-icon="arrow"></span></button>
+        <div id="route-result" aria-live="polite"></div>
+        <nav id="route-navigation" class="route-navigation" aria-label="路线分段指引" hidden>
+          <button id="route-previous" class="icon-button" type="button" aria-label="上一段路线"><span data-icon="arrow-left"></span></button>
+          <div><strong id="route-segment-count">第 1 段</strong><span id="route-segment-note">查看当前路段的模型空间示意</span></div>
+          <button id="route-next" class="icon-button" type="button" aria-label="下一段路线"><span data-icon="arrow-right"></span></button>
+        </nav>
+        <p class="route-navigation-disclaimer">分段指引只呈现模型中已画的连接，不代表现场道路或可通行方向。</p>
+      </aside>
+
+      <aside class="chat-panel" id="chat-panel" aria-label="校园问答" hidden>
+        <div class="panel-heading"><div class="chat-brand"><span class="assistant-mark"><span data-icon="spark"></span></span><div><h2>校园小向导</h2><span id="assistant-mode">本地知识检索 · 非在线大模型</span></div></div><button class="icon-button" id="close-chat" aria-label="收起校园问答"><span data-icon="close"></span></button></div>
+        <div class="chat-messages" id="chat-messages" role="log" aria-label="问答记录" aria-live="polite"></div>
+        <div id="chat-suggestions" class="chat-suggestions"></div>
+        <form id="chat-form" class="chat-form"><label class="sr-only" for="chat-input">询问校园问题</label><textarea id="chat-input" rows="1" maxlength="500" placeholder="比如：笃学楼在哪里？"></textarea><button type="submit" id="chat-send" aria-label="发送问题"><span data-icon="arrow-up"></span></button></form>
+        <div class="chat-disclaimer">回答有依据，未知不猜测。<button id="clear-chat" class="text-button">清空</button></div>
+      </aside>
+      <button id="chat-fab" class="chat-fab"><span class="assistant-mark"><span data-icon="spark"></span></span><span><strong>不确定？问问校园</strong><small>找地点，也找答案</small></span><span data-icon="arrow"></span></button>
+    </section>
+  </main>
+
+  <footer class="app-footer"><span><span class="footer-mark">H4G</span>让每个第一次，都少一点陌生。</span><span>2026 Qoder 高校创造力大赛 <i>·</i> Hack4Good 技术向善</span><button id="connection-status" class="text-button">本地资源 · 无需登录</button></footer>
+  <nav class="mobile-nav" aria-label="移动端导航"><button data-mobile="map" class="active"><span data-icon="map"></span>地图</button><button data-mobile="places"><span data-icon="search"></span>找地点</button><button data-mobile="journey"><span data-icon="flag"></span>入校指南</button><button data-mobile="assistant"><span data-icon="spark"></span>问校园</button></nav>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="info-dialog" class="info-dialog"><div class="panel-heading"><span class="eyebrow">MADE FOR A KINDER FIRST DAY</span><button id="close-info" class="icon-button" aria-label="关闭说明"><span data-icon="close"></span></button></div><h2>一本可走的校园说明书。</h2><p>我们希望，新生、家长和访客都能少一点找路的焦虑，多一点初见校园的从容。</p><div class="info-section"><h3>你现在看到的是什么</h3><p>真实导入的校园建模、模型名称提取的地点、可操作的入校清单和本地知识检索。地点用途按模型命名分类，未经校方确认。</p><p><strong>路线为模型空间示意，不可用于实际导航。</strong>道路连通、建筑入口、距离尺度及无障碍属性未实地核验，因此不显示虚假的米数或预计到达时间。</p></div><div class="info-section"><h3>资料与隐私</h3><p>资料来源为用户提供的校园模型和产品使用说明，未接入官方迎新通知。学校名称、开放时间、报到点、材料要求与访客规则以校方当期公告为准。</p><p>不读取实时位置，不收集身份信息。你可以在校园地图上手动选择当前位置，路线起点会随之联动；本选择只在本次页面使用中保留。任务完成记录只在本机保存；清空记录即可移除。在线 AI 仅在服务器配置后启用，密钥不进入浏览器。</p></div><div class="info-actions"><button id="clear-local" class="secondary-button">清空本机记录</button></div><div class="source-reference"><strong>源资产</strong><span>校园3D实景查看器.html / campus.glb</span><span>原始资产未覆盖 · Three.js r128 · Manrope 字体</span></div></dialog>
+  <noscript><div class="noscript">此导览需要 JavaScript 才能搜索和显示模型。请启用脚本后刷新；所有位置与通行信息仍需现场确认。</div></noscript>
+</body>
+</html>
