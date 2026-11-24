@@ -37,6 +37,9 @@ test('local answers provide sources and valid, grounded map actions',()=>{
   const route=answerQuestion('从正门怎么去食堂？');
   assert.deepEqual(route.actions[0],{type:'preview_route',from:'gate',to:'dining',label:'打开路线示意'});
   assert.match(route.text,/不是实际导航/);
+  assert.deepEqual(answerQuestion('从正门到一公寓').actions[0],{type:'preview_route',from:'gate',to:'dorm1',label:'打开路线示意'});
+  assert.deepEqual(answerQuestion('从1公寓到3号宿舍').actions[0],{type:'preview_route',from:'dorm1',to:'dorm3',label:'打开路线示意'});
+  assert.match(answerQuestion('从正门到一公寓再去公寓').text,/多个/);
 });
 test('missing policy, facilities and access never become made-up facts',()=>{
   assert.match(answerQuestion('报到要什么材料').text,/没有已审核/);
@@ -58,6 +61,7 @@ test('public route previews explicitly remain unverified',()=>{
   assert.equal(previewRoute(get('gate'),get('duxue'),'accessible').reason,'accessibility-unverified');
   assert.equal(previewRoute(get('gate'),get('library-sign')).reason,'signage-only');
   assert.equal(previewRoute(get('gate'),get('gate')).reason,'same-place');
+  assert.deepEqual(previewRoute(get('gymnastics'),get('dining')),{ok:false,reason:'shared-demo-node'});
   assert.equal(findRoute(demoGraph,'gate','academic-center').ok,false);
 });
 const graph={nodes:['a','b','c'].map(id=>({id})),edges:[{from:'a',to:'b',cost:1,verified:true,stepFree:true},{from:'b',to:'c',cost:1,verified:true,stepFree:true},{from:'a',to:'c',cost:5,verified:true,stepFree:true}]};

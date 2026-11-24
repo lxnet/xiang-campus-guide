@@ -49,15 +49,15 @@
         <kbd aria-hidden="true">/</kbd>
       </form>
       <div id="explore-content">
-        <div class="section-heading"><h2>你想去哪里</h2><span class="small-note" id="result-count"></span></div>
+        <div class="section-heading"><h2>你想去哪里</h2><span class="small-note" id="result-count" role="status" aria-live="polite" aria-atomic="true"></span></div>
         <div class="category-grid" id="category-grid" role="group" aria-label="地点分类"></div>
         <div class="list-heading"><span id="place-list-title">认识校园，从这些地方开始</span><button id="clear-filter" class="text-button" hidden>重置</button></div>
         <div id="place-list" class="place-list" aria-label="地点搜索结果"></div>
       </div>
       <section id="journey-content" hidden>
-        <div class="section-heading"><h2 id="journey-title">新生入校清单</h2><span id="journey-count" class="tag"></span></div>
+        <div class="section-heading"><h2 id="journey-title">新生入校清单</h2><span id="journey-count" class="tag" aria-live="polite" aria-atomic="true"></span></div>
         <p class="muted journey-note">按自己的节奏来，完成一件就勾选一件。</p>
-        <div class="journey-progress"><div id="journey-progress-bar"></div></div>
+        <div id="journey-progress" class="journey-progress" role="progressbar" aria-labelledby="journey-title" aria-valuemin="0" aria-valuenow="0" aria-valuemax="6"><div id="journey-progress-bar" aria-hidden="true"></div></div>
         <div id="journey-steps"></div>
         <button id="reset-journey" class="text-button">清空本机完成记录</button>
       </section>
@@ -119,7 +119,7 @@
         <div id="route-result" aria-live="polite"></div>
         <nav id="route-navigation" class="route-navigation" aria-label="路线分段指引" hidden>
           <button id="route-previous" class="icon-button" type="button" aria-label="上一段路线"><span data-icon="arrow-left"></span></button>
-          <div><strong id="route-segment-count">第 1 段</strong><span id="route-segment-note">查看当前路段的模型空间示意</span></div>
+          <div aria-live="polite" aria-atomic="true"><strong id="route-segment-count">第 1 段</strong><span id="route-segment-note">查看当前路段的模型空间示意</span></div>
           <button id="route-next" class="icon-button" type="button" aria-label="下一段路线"><span data-icon="arrow-right"></span></button>
         </nav>
         <p class="route-navigation-disclaimer">分段指引只呈现模型中已画的连接，不代表现场道路或可通行方向。</p>
@@ -132,14 +132,14 @@
         <form id="chat-form" class="chat-form"><label class="sr-only" for="chat-input">询问校园问题</label><textarea id="chat-input" rows="1" maxlength="500" placeholder="比如：笃学楼在哪里？"></textarea><button type="submit" id="chat-send" aria-label="发送问题"><span data-icon="arrow-up"></span></button></form>
         <div class="chat-disclaimer">回答有依据，未知不猜测。<button id="clear-chat" class="text-button">清空</button></div>
       </aside>
-      <button id="chat-fab" class="chat-fab"><span class="assistant-mark"><span data-icon="spark"></span></span><span><strong>不确定？问问校园</strong><small>找地点，也找答案</small></span><span data-icon="arrow"></span></button>
+      <button id="chat-fab" class="chat-fab" aria-controls="chat-panel" aria-expanded="false"><span class="assistant-mark"><span data-icon="spark"></span></span><span><strong>不确定？问问校园</strong><small>找地点，也找答案</small></span><span data-icon="arrow"></span></button>
     </section>
   </main>
 
   <footer class="app-footer"><span><span class="footer-mark">H4G</span>让每个第一次，都少一点陌生。</span><span>2026 Qoder 高校创造力大赛 <i>·</i> Hack4Good 技术向善</span><button id="connection-status" class="text-button">本地资源 · 无需登录</button></footer>
-  <nav class="mobile-nav" aria-label="移动端导航"><button data-mobile="map" class="active"><span data-icon="map"></span>地图</button><button data-mobile="places"><span data-icon="search"></span>找地点</button><button data-mobile="journey"><span data-icon="flag"></span>入校指南</button><button data-mobile="assistant"><span data-icon="spark"></span>问校园</button></nav>
+  <nav class="mobile-nav" aria-label="移动端导航"><button data-mobile="map" class="active" aria-pressed="true"><span data-icon="map"></span>地图</button><button data-mobile="places" aria-pressed="false"><span data-icon="search"></span>找地点</button><button data-mobile="journey" aria-pressed="false"><span data-icon="flag"></span>入校指南</button><button data-mobile="assistant" aria-pressed="false"><span data-icon="spark"></span>问校园</button></nav>
   <div id="toast" class="toast" role="status" hidden></div>
-  <dialog id="info-dialog" class="info-dialog"><div class="panel-heading"><span class="eyebrow">MADE FOR A KINDER FIRST DAY</span><button id="close-info" class="icon-button" aria-label="关闭说明"><span data-icon="close"></span></button></div><h2>一本可走的校园说明书。</h2><p>我们希望，新生、家长和访客都能少一点找路的焦虑，多一点初见校园的从容。</p><div class="info-section"><h3>你现在看到的是什么</h3><p>真实导入的校园建模、模型名称提取的地点、可操作的入校清单和本地知识检索。地点用途按模型命名分类，未经校方确认。</p><p><strong>路线为模型空间示意，不可用于实际导航。</strong>道路连通、建筑入口、距离尺度及无障碍属性未实地核验，因此不显示虚假的米数或预计到达时间。</p></div><div class="info-section"><h3>资料与隐私</h3><p>资料来源为用户提供的校园模型和产品使用说明，未接入官方迎新通知。学校名称、开放时间、报到点、材料要求与访客规则以校方当期公告为准。</p><p>不读取实时位置，不收集身份信息。你可以在校园地图上手动选择当前位置，路线起点会随之联动；本选择只在本次页面使用中保留。任务完成记录只在本机保存；清空记录即可移除。在线 AI 仅在服务器配置后启用，密钥不进入浏览器。</p></div><div class="info-actions"><button id="clear-local" class="secondary-button">清空本机记录</button></div><div class="source-reference"><strong>源资产</strong><span>校园3D实景查看器.html / campus.glb</span><span>原始资产未覆盖 · Three.js r128 · Manrope 字体</span></div></dialog>
+  <dialog id="info-dialog" class="info-dialog" aria-labelledby="info-title"><div class="panel-heading"><span class="eyebrow">MADE FOR A KINDER FIRST DAY</span><button id="close-info" class="icon-button" aria-label="关闭说明"><span data-icon="close"></span></button></div><h2 id="info-title">一本可走的校园说明书。</h2><p>我们希望，新生、家长和访客都能少一点找路的焦虑，多一点初见校园的从容。</p><div class="info-section"><h3>你现在看到的是什么</h3><p>真实导入的校园建模、模型名称提取的地点、可操作的入校清单和本地知识检索。地点用途按模型命名分类，未经校方确认。</p><p><strong>路线为模型空间示意，不可用于实际导航。</strong>道路连通、建筑入口、距离尺度及无障碍属性未实地核验，因此不显示虚假的米数或预计到达时间。</p></div><div class="info-section"><h3>资料与隐私</h3><p>资料来源为用户提供的校园模型和产品使用说明，未接入官方迎新通知。学校名称、开放时间、报到点、材料要求与访客规则以校方当期公告为准。</p><p>不读取实时位置，不收集身份信息。你可以在校园地图上手动选择当前位置，路线起点会随之联动；本选择只在本次页面使用中保留。任务完成记录只在本机保存；清空记录即可移除。在线 AI 仅在服务器配置后启用，密钥不进入浏览器。</p></div><div class="info-actions"><button id="clear-local" class="secondary-button">清空本机记录</button></div><p id="local-clear-status" class="local-clear-status" role="status" aria-live="polite"></p><div class="source-reference"><strong>源资产</strong><span>校园3D实景查看器.html / campus.glb</span><span>原始资产未覆盖 · Three.js r128 · Manrope 字体</span></div></dialog>
   <noscript><div class="noscript">此导览需要 JavaScript 才能搜索和显示模型。请启用脚本后刷新；所有位置与通行信息仍需现场确认。</div></noscript>
 </body>
 </html>

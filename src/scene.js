@@ -297,7 +297,7 @@ export class CampusScene {
     this.currentLocation=id;
     const place=this.catalog.find(item=>item.id===id);
     const fallback=this.fallbackHost.querySelector('#fallback-current-location');
-    fallback.hidden=!place;
+    fallback.toggleAttribute('hidden', !place);
     if(place) {
       fallback.setAttribute('transform',`translate(${place.position[0]} ${place.position[2]})`);
       fallback.querySelector('text').textContent=`我在这里 · ${place.name}`;
@@ -311,6 +311,9 @@ export class CampusScene {
       node.style.display=category==='all'||place.category===category?'':'none';
     });
     this.render();
+  }
+  get modelReady() {
+    return Boolean(this.marker) && !this.renderer.getContext().isContextLost();
   }
   setMode(mode) {
     this.mode=mode;

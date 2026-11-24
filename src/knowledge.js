@@ -25,6 +25,29 @@ export function validAction(action) {
   if (action.type === 'preview_route') return has(action.from) && has(action.to) && action.from !== action.to;
   return false;
 }
+function routeMentions(query) {
+  const normalized = normalize(query);
+  const mentions = [];
+  for (const place of places) {
+    for (const name of new Set([place.name, ...place.aliases].map(normalize).filter(Boolean))) {
+      let start = normalized.indexOf(name);
+      while (start !== -1) {
+        mentions.push({ place, start, end: start + name.length });
+        start = normalized.indexOf(name, start + 1);
+      }
+    }
+  }
+  // A specific name such as 一公寓 takes precedence over 公寓 inside it.
+  mentions.sort((a,b) => a.start-b.start || b.end-a.end);
+  const specific = new Set();
+  let covering = { start:-1, end:-1 };
+  for (const mention of mentions) {
+    if (mention.end < covering.end || (mention.end === covering.end && mention.start > covering.start)) continue;
+    specific.add(mention.place);
+    covering = mention;
+  }
+  return [...specific];
+}
 export function answerQuestion(input, selectedPoiId = null) {
   const query = String(input).trim().slice(0, 500);
   if (!query) return response('可以问我楼名、路线或办事资料。我会区分模型里已看到的信息和仍待核验的事项。', ['model-source']);
@@ -38,15 +61,10 @@ export function answerQuestion(input, selectedPoiId = null) {
     if (doc.keywords.some(k => query.toLowerCase().includes(k.toLowerCase()))) return response((contextual ? `${contextual.name}：` : '') + doc.text, [id], matches.slice(0,2).map(p => ({ type:'focus_poi', poiId:p.id, label:`查看${p.name}` })));
   }
   if (/怎么走|怎么去|路线|导航|从.+[到去]/.test(query)) {
-    const exactMentions = places.map(place => {
-      const candidates = [place.name, ...place.aliases].filter(alias => normalize(query).includes(normalize(alias)));
-      const best = candidates.sort((a,b) => b.length-a.length)[0];
-      return { place, index: best ? normalize(query).indexOf(normalize(best)) : -1 };
-    }).filter(item => item.index >= 0).sort((a,b) => a.index-b.index);
-    const from = exactMentions[0]?.place;
-    const to = exactMentions[1]?.place;
+    const exactMentions = routeMentions(query);
+    const [from, to] = exactMentions;
     if (exactMentions.length > 2 || (!to && matches.length > 1)) return response('找到了多个可能的地点。请明确起点和具体楼栋，例如“从正门到一公寓”。同名或同类地点不会替你随意选择。', ['model-source'], matches.slice(0,4).map(p => ({ type:'focus_poi', poiId:p.id, label:p.name })));
-    if (from && to && !from.signageOnly && !to.signageOnly) return response(`可以预览“${from.name} → ${to.name}”的模型空间示意。\n\n道路连通和入口尚未实地核验，这不是实际导航，不提供米数、步行时间或通行承诺。`, ['model-source','access'], [{ type:'preview_route', from:from.id, to:to.id, label:'打开路线示意' }]);
+    if (from && to && !from.signageOnly && !to.signageOnly) return response(`可以打开路线面板，查看“${from.name} → ${to.name}”是否有可用的模型空间示意。\n\n道路连通和入口尚未实地核验，这不是实际导航，不提供米数、步行时间或通行承诺。`, ['model-source','access'], [{ type:'preview_route', from:from.id, to:to.id, label:'打开路线示意' }]);
     return response('请再告诉我出发地和具体目的地。当前只提供模型空间路线示意，实际入口与可通行性仍待核验。', ['model-source'], matches.slice(0,2).map(p => ({ type:'focus_poi', poiId:p.id, label:`查看${p.name}` })));
   }
   if (matches.length) {

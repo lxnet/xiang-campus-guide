@@ -14,8 +14,8 @@ function notify(text) {
   clearTimeout(toastTimer);$('#toast').textContent=text;$('#toast').hidden=false;
   toastTimer=setTimeout(()=>{$('#toast').hidden=true;},4300);
 }
-function saveProgress() {
-  try { localStorage.setItem(storageKey,JSON.stringify(progress)); } catch { notify('浏览器未允许本机存储，本次完成记录不会保留。'); }
+function saveProgress(failureMessage='浏览器未允许本机存储，本次完成记录不会保留。') {
+  try { localStorage.setItem(storageKey,JSON.stringify(progress));return true; } catch { notify(failureMessage);return false; }
 }
 function activeCatalog() { return state.catalog.length?state.catalog:places; }
 function getPlace(id) { return activeCatalog().find(place=>place.id===id); }
@@ -39,6 +39,7 @@ function setPanel(panel) {
   $('#detail-panel').hidden=panel!=='detail';$('#route-panel').hidden=panel!=='route';$('#chat-panel').hidden=panel!=='chat';
   $('#welcome-card').hidden=Boolean(panel)||state.view==='journey';
   $('#chat-fab').hidden=panel==='chat';
+  $('#chat-fab').setAttribute('aria-expanded',String(panel==='chat'));
   if(panel==='route')closeLocationPicker();
   if(panel) document.body.classList.remove('mobile-sheet');
 }
@@ -48,7 +49,6 @@ function updateLocationControls() {
   $('#current-location-name').textContent=place?.name||'请选择你所在的地点';
   $('#change-location').classList.toggle('has-location',Boolean(place));
   $('#change-location').setAttribute('aria-expanded',String(!$('#location-picker').hidden));
-  if(place&&$('#route-start').value!==place.id)$('#route-start').value=place.id;
   $('#use-current-location').hidden=!place;
   $('#route-origin-note').textContent=place&&state.from===place.id?`起点已设为手选位置“${place.name}”，不代表实时定位。`:'当前为手动选择起点，不代表实时位置。';
 }
@@ -82,6 +82,7 @@ function clearRouteState() {
   state.scene?.showRoute([]);
   $('#route-navigation').hidden=true;
   $('#route-result').replaceChildren();
+  $('#map-context-text').textContent=currentPlace()?`当前位置 · ${currentPlace().name}`:'从正门出发，校园就在眼前';
 }
 function setView(view) {
   state.view=view;
@@ -100,10 +101,9 @@ function selectPlace(id, focus=true) {
   state.scene?.select(id,focus);
   renderPlaces();
   const photo=place.image?`<img src="./assets/images/${place.image}" alt="校园正门参考照片"><span class="picture-caption">附件中的正门参考照片</span>`:`${icon(place.icon)}<span class="picture-caption">模型名称 · 非实拍图片</span>`;
-  const routeButton=currentPlace()?'从这里开始的路线':'查看到这里的路线示意';
-  $('#detail-content').innerHTML=`<div class="detail-body"><div class="detail-picture">${photo}</div><div class="detail-category">${icon(place.icon)}${escapeHtml(place.zone)}</div><h2>${escapeHtml(place.name)}</h2><span class="tag pending">${place.signageOnly?'仅确认标牌，建筑待核实':'模型已定位 · 业务待核验'}</span><p>${escapeHtml(place.description)}</p><div class="detail-facts"><div class="detail-fact">${icon('pin')}<span>建筑入口</span><strong>尚未实地核验</strong></div><div class="detail-fact">${icon('clock')}<span>开放时间</span><strong>以校方公告为准</strong></div><div class="detail-fact">${icon('shield')}<span>通行信息</span><strong>无障碍信息待采集</strong></div></div><div class="detail-actions"><button class="primary-button" id="route-to">${icon('route')}${routeButton}</button><button class="secondary-button" id="route-from">${icon('pin')}设为路线起点</button><button class="text-button ask-place" id="ask-place">问问关于这里的信息 ${icon('arrow')}</button></div><p class="detail-source"><strong>信息依据</strong><br>${escapeHtml(place.sourceNote||`原始模型构件：${place.anchor}`)}<br>位置来源于模型，不等于已核实的实际通行入口。</p></div>`;
+  $('#detail-content').innerHTML=`<div class="detail-body"><div class="detail-picture">${photo}</div><div class="detail-category">${icon(place.icon)}${escapeHtml(place.zone)}</div><h2>${escapeHtml(place.name)}</h2><span class="tag pending">${place.signageOnly?'仅确认标牌，建筑待核实':'模型已定位 · 业务待核验'}</span><p>${escapeHtml(place.description)}</p><div class="detail-facts"><div class="detail-fact">${icon('pin')}<span>建筑入口</span><strong>尚未实地核验</strong></div><div class="detail-fact">${icon('clock')}<span>开放时间</span><strong>以校方公告为准</strong></div><div class="detail-fact">${icon('shield')}<span>通行信息</span><strong>无障碍信息待采集</strong></div></div><div class="detail-actions"><button class="primary-button" id="route-to">${icon('route')}查看到这里的路线示意</button><button class="secondary-button" id="route-from">${icon('pin')}设为路线起点</button><button class="text-button ask-place" id="ask-place">问问关于这里的信息 ${icon('arrow')}</button></div><p class="detail-source"><strong>信息依据</strong><br>${escapeHtml(place.sourceNote||`原始模型构件：${place.anchor}`)}<br>位置来源于模型，不等于已核实的实际通行入口。</p></div>`;
   $('#route-to').addEventListener('click',()=>{state.to=id;if(state.from===id)state.from=id==='gate'?'duxue':'gate';openRoute();});
-  $('#route-from').addEventListener('click',()=>{setCurrentLocation(id);openRoute();notify(`已将手动位置设为${place.name}，路线起点已联动。`);});
+  $('#route-from').addEventListener('click',()=>{state.from=id;if(state.to===id)state.to=id==='gate'?'duxue':'gate';openRoute();});
   $('#ask-place').addEventListener('click',()=>{openChat();sendQuestion(`${place.name}有哪些已确认的信息？`);});
   $('#map-context-text').textContent=`正在查看 · ${place.name}`;
   setPanel('detail');
@@ -117,12 +117,14 @@ function openRoute() {
   $('#current-location-select').value=state.currentLocation||'';
   $('#route-start').value=state.from;$('#route-end').value=state.to;
   updateLocationControls();
-  $('#route-result').innerHTML='<div class="route-result-body"><div class="warning-note">当前为模型空间示意，道路、入口和尺度未经核验。预览不代表实际可通行，不显示虚假的距离或到达时间。</div></div>';
   clearRouteState();
+  $('#route-result').innerHTML='<div class="route-result-body"><div class="warning-note">当前为模型空间示意，道路、入口和尺度未经核验。预览不代表实际可通行，不显示虚假的距离或到达时间。</div></div>';
   setPanel('route');
+  $('#route-start').focus({preventScroll:true});
 }
 const routeErrors={
   'same-place':'起点和终点相同，请选择另一个地点。',
+  'shared-demo-node':'两个地点在模型中共用一个示意连接点，暂无可分段预览的路线。',
   'signage-only':'图书馆目前仅确认模型标牌，缺少可靠建筑与入口对应，暂不提供路线示意。',
   'accessibility-unverified':'暂时无法确认无障碍路线。台阶、坡度、净宽和电梯状态尚未核验，不能把未知路段当作无障碍通道。',
   'no-route':'当前没有连通的路线资料，请选择其他地点或向校方确认。'
@@ -170,6 +172,9 @@ function renderJourney() {
   const journey=journeys[state.role];
   const completed=journey.steps.filter(step=>progress[`${state.role}:${step.id}`]===true).length;
   $('#journey-title').textContent=journey.title;$('#journey-count').textContent=`${completed} / ${journey.steps.length}`;
+  $('#journey-progress').setAttribute('aria-valuenow',String(completed));
+  $('#journey-progress').setAttribute('aria-valuemax',String(journey.steps.length));
+  $('#journey-progress').setAttribute('aria-valuetext',`已完成 ${completed} 项，共 ${journey.steps.length} 项`);
   $('#journey-progress-bar').style.width=`${completed/journey.steps.length*100}%`;
   $('#journey-steps').innerHTML=journey.steps.map((step,i)=>{const done=progress[`${state.role}:${step.id}`]===true;return `<div class="journey-step ${done?'done':''}"><input type="checkbox" id="step-${i}" data-step="${step.id}" ${done?'checked':''} aria-label="标记${escapeHtml(step.title)}完成"><div><label for="step-${i}">${escapeHtml(step.title)}</label><p>${escapeHtml(step.text)}</p><button class="text-button" data-journey-action="${i}">${step.question?'查看资料状态':step.category?'查看相关地点':'在地图中查看'} ${icon('arrow')}</button></div></div>`;}).join('');
 }
@@ -210,7 +215,7 @@ async function sendQuestion(raw) {
   addMessage('assistant',answer.text,answer.sources,answer.actions,answer.mode);
   state.busy=false;$('#chat-send').disabled=false;
 }
-function updateMobile(view) {document.querySelectorAll('[data-mobile]').forEach(button=>button.classList.toggle('active',button.dataset.mobile===view));}
+function updateMobile(view) {document.querySelectorAll('[data-mobile]').forEach(button=>{const active=button.dataset.mobile===view;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});}
 function mobileView(view) {
   updateMobile(view);
   if(view==='map'){document.body.classList.remove('mobile-sheet');setPanel(null);state.scene?.resize();}
@@ -226,8 +231,9 @@ function setMode(mode) {
   $('#rotate-map').disabled=mode==='2d';
   $('#scene-subtitle').textContent=mode==='2d'?'模型位置平面图 · 道路仅为示意':'把陌生的地方，变成下一站';
 }
-function openInfo(){if(!$('#info-dialog').open)$('#info-dialog').showModal();}
+function openInfo(){$('#local-clear-status').textContent='';if(!$('#info-dialog').open)$('#info-dialog').showModal();}
 function bindEvents() {
+  $('.skip-link').addEventListener('click',event=>{event.preventDefault();if(matchMedia('(max-width:720px)').matches)mobileView('places');else{setView('explore');$('#place-search').focus({preventScroll:true});}});
   document.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
   document.querySelectorAll('[data-role]').forEach(button=>button.addEventListener('click',()=>{
     state.role=button.dataset.role;document.querySelectorAll('[data-role]').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});
@@ -253,27 +259,41 @@ function bindEvents() {
   $('#route-previous').addEventListener('click',()=>moveRouteSegment(-1));
   $('#route-next').addEventListener('click',()=>moveRouteSegment(1));
   $('#calculate-route').addEventListener('click',calculateRoute);
-  $('#route-start').addEventListener('change',()=>{if($('#route-start').value===state.currentLocation){$('#route-start').value=state.from;return;}state.from=$('#route-start').value;clearRouteState();updateLocationControls();});
+  $('#route-start').addEventListener('change',()=>{state.from=$('#route-start').value;clearRouteState();updateLocationControls();});
   $('#route-end').addEventListener('change',()=>{state.to=$('#route-end').value;clearRouteState();updateLocationControls();});
   $('#swap-route').addEventListener('click',()=>{const from=$('#route-start').value;$('#route-start').value=$('#route-end').value;$('#route-end').value=from;state.from=$('#route-start').value;state.to=$('#route-end').value;clearRouteState();updateLocationControls();});
   document.querySelectorAll('[data-preference]').forEach(button=>button.addEventListener('click',()=>{state.preference=button.dataset.preference;document.querySelectorAll('[data-preference]').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});calculateRoute();}));
   $('#start-journey').addEventListener('click',()=>{setView('journey');if(matchMedia('(max-width:720px)').matches)mobileView('journey');});
   $('#journey-steps').addEventListener('change',event=>{const input=event.target.closest('[data-step]');if(input){progress[`${state.role}:${input.dataset.step}`]=input.checked;saveProgress();renderJourney();$(`[data-step="${input.dataset.step}"]`)?.focus({preventScroll:true});}});
   $('#journey-steps').addEventListener('click',event=>{const action=event.target.closest('[data-journey-action]');if(!action)return;const step=journeys[state.role].steps[Number(action.dataset.journeyAction)];if(step.poiId)selectPlace(step.poiId);if(step.category){setView('explore');setCategory(step.category);if(matchMedia('(max-width:720px)').matches)mobileView('places');}if(step.question){openChat();sendQuestion(step.question);}});
-  $('#reset-journey').addEventListener('click',()=>{for(const key of Object.keys(progress))if(key.startsWith(`${state.role}:`))delete progress[key];saveProgress();renderJourney();notify('当前身份的完成记录已清空。');});
+  $('#reset-journey').addEventListener('click',()=>{for(const key of Object.keys(progress))if(key.startsWith(`${state.role}:`))delete progress[key];const saved=saveProgress('清空失败：浏览器存储未更新，旧记录可能在刷新后恢复。');renderJourney();if(saved)notify('当前身份的完成记录已清空。');});
   document.querySelectorAll('[data-mobile]').forEach(button=>button.addEventListener('click',()=>mobileView(button.dataset.mobile)));
   $('#font-button').addEventListener('click',()=>{const enabled=document.body.classList.toggle('large-text');$('#font-button').setAttribute('aria-pressed',String(enabled));$('#font-button').setAttribute('aria-label',enabled?'关闭大字模式':'开启大字模式');state.scene?.render();});
   for(const selector of ['#about-button','#data-button','#map-help','#connection-status'])$(selector).addEventListener('click',openInfo);
   $('#close-info').addEventListener('click',()=>$('#info-dialog').close());
   $('#info-dialog').addEventListener('click',event=>{if(event.target===$('#info-dialog')){const r=event.target.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)event.target.close();}});
-  $('#clear-local').addEventListener('click',()=>{progress={};state.currentLocation=null;state.scene?.setCurrentLocation(null);try{localStorage.removeItem(storageKey);}catch{}renderJourney();updateLocationControls();$('#current-location-select').value='';notify('本机任务记录与当前位置已清空。');});
-  $('#mode-3d').addEventListener('click',()=>{if(!state.scene?.model){notify('3D 模型尚未就绪，先使用平面地图。');return;}setMode('3d');});
+  $('#clear-local').addEventListener('click',()=>{
+    let storageCleared=true;
+    try{localStorage.removeItem(storageKey);}catch{storageCleared=false;}
+    if(storageCleared)progress={};
+    state.currentLocation=null;state.scene?.setCurrentLocation(null);
+    renderJourney();updateLocationControls();$('#current-location-select').value='';
+    if(state.panel==='route'&&state.routeResult)calculateRoute();
+    else $('#map-context-text').textContent=state.selected?`正在查看 · ${getPlace(state.selected).name}`:'从正门出发，校园就在眼前';
+    $('#local-clear-status').textContent=storageCleared?'本机任务记录与当前位置已清空。':'当前位置已清空，但浏览器未允许删除任务记录；请在浏览器设置中清除本站数据。';
+  });
+  $('#mode-3d').addEventListener('click',()=>{if(!state.scene?.modelReady){notify('3D 模型暂不可用，先使用平面地图。');return;}setMode('3d');});
   $('#mode-2d').addEventListener('click',()=>setMode('2d'));
   $('#loading-fallback').addEventListener('click',()=>setMode('2d'));
   $('#zoom-in').addEventListener('click',()=>state.scene?.zoom(1.2));$('#zoom-out').addEventListener('click',()=>state.scene?.zoom(1/1.2));
   $('#rotate-map').addEventListener('click',()=>state.scene?.rotate());
   $('#reset-map').addEventListener('click',()=>{state.scene?.reset();state.scene?.select(null,false);state.selected=null;renderPlaces();clearRouteState();if(state.scene?.fallbackHost){state.scene.fallbackZoom=1;state.scene.fallbackHost.querySelector('svg').style.transform='';}$('#map-context-text').textContent=currentPlace()?`当前位置 · ${currentPlace().name}`:'从正门出发，校园就在眼前';setPanel(null);updateLocationControls();});
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#location-picker').hidden){closeLocationPicker();$('#change-location').focus({preventScroll:true});return;}if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();setView('explore');if(matchMedia('(max-width:720px)').matches)mobileView('places');$('#place-search').focus();}if(event.key==='Escape'&&!$('#info-dialog').open){setPanel(null);clearRouteState();document.body.classList.remove('mobile-sheet');updateMobile('map');}});
+  document.addEventListener('keydown',event=>{
+    if($('#info-dialog').open)return;
+    if(event.key==='Escape'&&!$('#location-picker').hidden){closeLocationPicker();$('#change-location').focus({preventScroll:true});return;}
+    if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();setView('explore');if(matchMedia('(max-width:720px)').matches)mobileView('places');$('#place-search').focus();}
+    if(event.key==='Escape'){const panel=state.panel;setPanel(null);clearRouteState();document.body.classList.remove('mobile-sheet');updateMobile('map');if(panel==='chat')$('#chat-fab').focus({preventScroll:true});else if(panel)$('#scene').focus({preventScroll:true});}
+  });
   window.addEventListener('online',()=>{$('#connection-status').textContent='本地资源 · 无需登录';});window.addEventListener('offline',()=>{$('#connection-status').textContent='网络已断开 · 在线问答不可用';notify('当前已离线，已加载的模型与资料仍可使用。');});
 }
 async function init() {

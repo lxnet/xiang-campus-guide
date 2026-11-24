@@ -79,5 +79,7 @@ export function previewRoute(from, to, preference = 'walk') {
   if (from.id === to.id) return { ok:false, reason:'same-place' };
   if (from.signageOnly || to.signageOnly) return { ok:false, reason:'signage-only' };
   if (preference === 'accessible') return { ok:false, reason:'accessibility-unverified' };
-  return findRoute(demoGraph, demoNodeFor(from), demoNodeFor(to), { preference, allowUnverified:true });
+  const start = demoNodeFor(from), end = demoNodeFor(to);
+  if (start === end) return { ok:false, reason:'shared-demo-node' };
+  return findRoute(demoGraph, start, end, { preference, allowUnverified:true });
 }
