@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pipeline } from 'node:stream/promises';
-import { answerQuestion, validAction } from './src/knowledge.js';
+import { answerQuestion, validAction, hasContextualReference, asksForModelProvenance } from './src/knowledge.js';
 import { places, knowledge } from './data/campus.js';
 
 const PROJECT_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -253,6 +253,7 @@ function matchingKeywords(query, doc) {
   return doc.keywords.filter(keyword => {
     const term = relevanceText(keyword);
     if (!term) return false;
+    if (keyword === '开放' && /开放(?:数据|资料|信息)/.test(query)) return false;
     return /^[a-z0-9]+$/.test(term) ? words.includes(term) : normalized.includes(term);
   });
 }
@@ -270,6 +271,14 @@ function mentionsKnownPlace(query) {
 function relevantEvidence(input, local, documents) {
   const answerReasons = new Map();
   const supportReasons = new Map();
+  const modelDoc = documents.find(doc => doc.id === 'model-source');
+  const provenance = asksForModelProvenance(input.message);
+  if (modelDoc && provenance) {
+    const matches = matchingKeywords(input.message, modelDoc).filter(keyword => !['学校', '校园', '数据'].includes(keyword));
+    const reason = matches.length ? `Question matches document keywords: ${matches.join(', ')}.` : 'Question asks for model or campus provenance.';
+    answerReasons.set(modelDoc.id, reason);
+    supportReasons.set(modelDoc.id, reason);
+  }
   for (const doc of documents) {
     if (doc.id === 'model-source') continue;
     const matches = matchingKeywords(input.message, doc);
@@ -280,18 +289,16 @@ function relevantEvidence(input, local, documents) {
     }
   }
 
-  const modelDoc = documents.find(doc => doc.id === 'model-source');
-  const provenance = /(?:模型|学校|校园|地点|楼栋?|建筑).*(?:来源|来自)|(?:来源|来自).*(?:模型|学校|校园|地点)|(?:模型.*数据|数据.*模型)/.test(input.message);
   if (modelDoc && !answerReasons.size) {
-    const matches = matchingKeywords(input.message, modelDoc).filter(keyword => !['学校', '校园', '数据'].includes(keyword));
-    if (provenance || matches.length) {
-      const reason = matches.length ? `Question matches document keywords: ${matches.join(', ')}.` : 'Question asks for model or campus provenance.';
+    const matches = matchingKeywords(input.message, modelDoc).filter(keyword => !['学校', '校园', '数据', '模型'].includes(keyword));
+    if (matches.length) {
+      const reason = `Question matches document keywords: ${matches.join(', ')}.`;
       answerReasons.set(modelDoc.id, reason);
       supportReasons.set(modelDoc.id, reason);
     }
   }
 
-  const contextual = input.selectedPoiId && /这里|这栋|它|这个地方/.test(input.message);
+  const contextual = input.selectedPoiId && hasContextualReference(input.message);
   const routeIntent = /怎么走|怎么去|如何走|如何去|路线|导航|从.+?(?:前往|到|去|至)/.test(input.message);
   if (modelDoc && !supportReasons.has(modelDoc.id) && (mentionsKnownPlace(input.message) || contextual || routeIntent)) {
     supportReasons.set(modelDoc.id, 'Known place or route question: model provenance supports the local answer.');

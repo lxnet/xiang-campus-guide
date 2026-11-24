@@ -96,6 +96,12 @@ function routeEndpoints(query) {
 function focusActions(matches, limit = 4) {
   return matches.slice(0, limit).map(place => ({ type: 'focus_poi', poiId: place.id, label: place.name }));
 }
+export function hasContextualReference(query) {
+  return /这里|这栋|这个地方|(?<!其)它(?!他|们)/.test(String(query));
+}
+export function asksForModelProvenance(query) {
+  return /(?:模型|学校|校园|地点|楼栋?|建筑).*(?:来源|来自)|(?:来源|来自).*(?:模型|学校|校园|地点|楼栋?|建筑)|(?:这些|校园)?地点.*数据/.test(String(query));
+}
 export function answerQuestion(input, selectedPoiId = null) {
   const query = String(input).trim().slice(0, 500);
   if (!query) return response('可以问我楼名、路线或办事资料。我会区分模型里已看到的信息和仍待核验的事项。', ['model-source']);
@@ -103,11 +109,15 @@ export function answerQuestion(input, selectedPoiId = null) {
   const mentions = placeMentions(query);
   const specificPlaces = [...new Set(mentions.filter(mention => mention.specific).map(mention => mention.place))];
   const matched = searchPlaces(query);
-  const contextual = !specificPlaces.length && /这里|这栋|它|这个地方/.test(query) && selectedPoiId ? places.find(place => place.id === selectedPoiId) : null;
+  const contextual = !specificPlaces.length && hasContextualReference(query) && selectedPoiId ? places.find(place => place.id === selectedPoiId) : null;
   const matches = specificPlaces.length ? specificPlaces : contextual ? [contextual, ...matched.filter(place => place.id !== contextual.id)] : matched;
   const endpoints = routeEndpoints(query);
   const routeIntent = endpoints.length === 2 || /怎么走|怎么去|如何走|如何去|路线|导航|从.+?(?:前往|到|去|至)/.test(query);
   const accessDoc = knowledge.find(doc => doc.id === 'access');
+  if (asksForModelProvenance(query)) {
+    const doc = knowledge.find(item => item.id === 'model-source');
+    return response(doc.text, ['model-source']);
+  }
   if (accessDoc.keywords.some(keyword => query.includes(keyword))) return response(accessDoc.text, ['access'], focusActions(matches, 2));
   if (routeIntent) {
     if (mentions.filter(mention => mention.specific).length > 2 || /(?:再|然后|接着|之后|返回|回).*(?:前往|到|去|至|回)/.test(normalized)) {
@@ -132,10 +142,6 @@ export function answerQuestion(input, selectedPoiId = null) {
     if (!pattern.test(query)) continue;
     const doc = knowledge.find(item => item.id === id);
     return response((contextual ? `${contextual.name}：` : '') + doc.text, [id], focusActions(matches, 2));
-  }
-  if (/模型.*(?:来源|数据|来自)|(?:来源|来自).*模型|(?:这些|校园)?地点.*(?:来源|来自|数据)/.test(query)) {
-    const doc = knowledge.find(item => item.id === 'model-source');
-    return response(doc.text, ['model-source']);
   }
   if (matches.length) {
     if (specificPlaces.length === 1 || matches.length === 1 || contextual) {

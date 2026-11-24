@@ -392,6 +392,7 @@ export class CampusScene {
   setMode(mode) {
     this.mode=mode;
     const flat=mode==='2d';
+    this.container.parentElement.dataset.mode=mode;
     this.fallbackHost.hidden=!flat;
     this.labelsHost.hidden=flat;
     if (this.renderer) this.renderer.domElement.hidden=flat;
