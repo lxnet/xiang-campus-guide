@@ -155,10 +155,10 @@ export class CampusScene {
   makeLabels() {
     for (const place of this.catalog) {
       const button = document.createElement('button');
-      button.className = 'map-label';
+      button.className = place.category === 'dorm' ? 'map-label map-label--compact' : 'map-label';
+      button.dataset.placeId = place.id;
       button.setAttribute('aria-label',`查看${place.name}`);
       button.innerHTML = `${icon(place.icon)}<span>${escapeHtml(place.name)}</span>`;
-      button.addEventListener('click',event => { event.stopPropagation(); this.onSelect(place.id); });
       this.labelsHost.append(button);
       this.labels.set(place.id,button);
     }
@@ -167,6 +167,20 @@ export class CampusScene {
     this.currentLocationMarker.className='current-location-marker';
     this.currentLocationMarker.hidden=true;
     this.labelsHost.append(this.currentLocationMarker);
+    this.labelsHost.addEventListener('click',event=>{
+      const target=event.target.closest('.map-label');
+      if(!target)return;
+      let placeId=target.dataset.placeId;
+      if(event.detail!==0){
+        const nearest=[...this.labelsHost.querySelectorAll('.map-label')].filter(node=>!node.hidden).map(node=>{
+          const box=node.getBoundingClientRect();
+          return {id:node.dataset.placeId,distance:Math.hypot(event.clientX-box.left-box.width/2,event.clientY-box.top-box.height/2)};
+        }).sort((a,b)=>a.distance-b.distance)[0];
+        if(nearest)placeId=nearest.id;
+      }
+      event.stopImmediatePropagation();
+      this.onSelect(placeId);
+    },true);
   }
   makeFallback() {
     const groundBounds = { x:-270,z:-190,width:580,height:440 };
@@ -179,12 +193,20 @@ export class CampusScene {
       const {min,max} = place.bounds;
       return `<rect class="fallback-building" data-building="${place.id}" x="${min[0]}" y="${min[2]}" width="${max[0]-min[0]}" height="${max[2]-min[2]}" rx="2"/>`;
     }).join('');
-    const labels = this.catalog.filter(p => p.priority < 19).map(place => `<g class="fallback-poi" data-poi="${place.id}" role="button" tabindex="0" aria-label="查看${escapeHtml(place.name)}"><circle class="fallback-poi-hit" cx="${place.position[0]}" cy="${place.position[2]}" r="22"/><circle class="fallback-poi-dot" cx="${place.position[0]}" cy="${place.position[2]}" r="4"/><text class="fallback-label" x="${place.position[0]}" y="${place.position[2]-11}" text-anchor="middle">${escapeHtml(place.name)}</text></g>`).join('');
+    const labels = this.catalog.filter(p => p.priority < 19 || p.category === 'dorm').map(place => `<g class="fallback-poi" data-poi="${place.id}" role="button" tabindex="0" aria-label="查看${escapeHtml(place.name)}"><circle class="fallback-poi-hit" cx="${place.position[0]}" cy="${place.position[2]}" r="22"/><circle class="fallback-poi-dot" cx="${place.position[0]}" cy="${place.position[2]}" r="4"/><text class="fallback-label" x="${place.position[0]}" y="${place.position[2]-11}" text-anchor="middle">${escapeHtml(place.name)}</text></g>`).join('');
     this.fallbackHost.innerHTML = `<svg viewBox="${groundBounds.x} ${groundBounds.z} ${groundBounds.width} ${groundBounds.height}" aria-label="按模型坐标绘制的校园平面图，道路为示意" role="img"><rect x="-254" y="-182" width="529" height="402" rx="7" fill="#e2e9d8" stroke="#cbd6be"/>${roads}<rect x="-31" y="35" width="92" height="120" rx="40" fill="#e5d4b8"/><rect x="-22" y="45" width="74" height="100" rx="30" fill="#bdd1a1"/>${buildings}<path id="fallback-route" class="fallback-route"/><path id="fallback-active-route" class="fallback-active-route"/><g id="fallback-current-location" class="fallback-current-location" hidden><circle r="8"/><circle r="3"/><text y="-13" text-anchor="middle">我在这里</text></g>${labels}</svg>`;
     this.fallbackSvg=this.fallbackHost.querySelector('svg');
     this.fallbackHost.querySelectorAll('[data-poi]').forEach(node => {
-      node.addEventListener('click',() => this.onSelect(node.dataset.poi));
       node.addEventListener('keydown',event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.onSelect(node.dataset.poi); } });
+    });
+    this.fallbackHost.addEventListener('click',event=>{
+      if(this.mode!=='2d'||!event.target.closest('[data-poi]'))return;
+      // Closely spaced POIs overlap their 44px hit areas; resolve taps by nearest center.
+      const nearest=[...this.fallbackHost.querySelectorAll('[data-poi]')].map(node=>{
+        const dot=node.querySelector('.fallback-poi-dot').getBoundingClientRect();
+        return {id:node.dataset.poi,distance:Math.hypot(event.clientX-dot.left-dot.width/2,event.clientY-dot.top-dot.height/2)};
+      }).sort((a,b)=>a.distance-b.distance)[0];
+      this.onSelect(nearest.id);
     });
   }
   bindFallbackPanning() {
@@ -242,6 +264,65 @@ export class CampusScene {
     this.fallbackZoom=1;this.fallbackPan={x:0,y:0};
     this.renderFallbackView();
   }
+  layoutCompactDorms(width,height,places,occupied) {
+    const T=window.THREE;
+    const hostRect=this.container.getBoundingClientRect();
+    const overlayBox=selector=>{
+      const node=document.querySelector(selector);
+      if(!node||node.hidden)return null;
+      const rect=node.getBoundingClientRect();
+      return {x:rect.left-hostRect.left,y:rect.top-hostRect.top,w:rect.width,h:rect.height};
+    };
+    const controls=overlayBox('.map-controls');
+    const welcome=overlayBox('#welcome-card');
+    const bottomLimit=Math.min(height-40,welcome?welcome.y-14:height-40);
+    const intersects=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+    const points=places.map(place=>{
+      const position=new T.Vector3(place.position[0],Math.max(place.bounds.max[1]+6,8),place.position[2]).project(this.camera);
+      return {id:place.id,x:(position.x*.5+.5)*width,y:(-position.y*.5+.5)*height,z:position.z};
+    }).sort((a,b)=>a.x-b.x);
+    if(points.some(point=>point.z < -1 || point.z > 1))return new Map();
+    const clusters=[];
+    for(const point of points){
+      const cluster=clusters.at(-1);
+      if(!cluster||point.x-cluster.at(-1).x>90)clusters.push([point]);
+      else cluster.push(point);
+    }
+    const layouts=new Map(),boxes=[];
+    for(const cluster of clusters){
+      cluster.sort((a,b)=>a.y-b.y);
+      const layout=[],boxStart=boxes.length;
+      let previousY=-Infinity;
+      for(const point of cluster){
+        let x=Math.max(33,Math.min(width-33,point.x));
+        const y=Math.max(point.y,previousY+18);
+        if(y<135||y>height-40)return new Map();
+        let box={x:x-30,y:y-17,w:60,h:17};
+        const touchBox={x:x-33,y:y-30,w:66,h:44};
+        if(controls&&intersects(touchBox,controls)){
+          const left=controls.x-36,right=controls.x+controls.w+36;
+          x=left>=33?left:Math.min(width-33,right);
+          box={x:x-30,y:y-17,w:60,h:17};
+          if(x<33||x>width-33||intersects({x:x-33,y:y-30,w:66,h:44},controls))return new Map();
+        }
+        if(occupied.some(other=>intersects(box,other))||boxes.some(other=>intersects(box,other)))return new Map();
+        layout.push({id:point.id,x,y});
+        boxes.push(box);
+        previousY=y;
+      }
+      const overflow=layout.at(-1).y-bottomLimit;
+      if(overflow>0){
+        for(const item of layout)item.y-=overflow;
+        for(let i=boxStart;i<boxes.length;i++)boxes[i].y-=overflow;
+        if(layout[0].y<135)return new Map();
+      }
+      const clusterBoxes=boxes.slice(boxStart);
+      if(occupied.some(other=>clusterBoxes.some(box=>intersects(box,other)))||boxes.slice(0,boxStart).some(other=>clusterBoxes.some(box=>intersects(box,other))))return new Map();
+      for(const item of layout)layouts.set(item.id,item);
+    }
+    occupied.push(...boxes);
+    return layouts;
+  }
   updateLabels() {
     if (!this.camera || this.mode !== '3d') return;
     const T = window.THREE;
@@ -262,20 +343,35 @@ export class CampusScene {
         }
       }
     }
-    const ordered = [...this.catalog].sort((a,b) => Number(b.id===this.selected)-Number(a.id===this.selected) || a.priority-b.priority);
+    for(const label of this.labels.values())label.hidden=true;
+    const visiblePlaces=this.catalog.filter(place=>(!place.signageOnly||place.id===this.selected)&&place.id!==this.currentLocation&&(this.filter==='all'||this.filter===place.category||place.id===this.selected)&&(place.priority<(compact?12:19)||place.category==='dorm'||this.camera.zoom>1.6||this.filter!=='all'||place.id===this.selected));
+    const ordered=visiblePlaces.sort((a,b)=>Number(b.id===this.selected)-Number(a.id===this.selected)||(compact?Number(b.category==='dorm')-Number(a.category==='dorm'):0)||a.priority-b.priority);
+    const dormLayouts=compact?this.layoutCompactDorms(width,height,ordered.filter(place=>place.category==='dorm'),occupied):new Map();
+    const dormOffsets = [[0,0],[-8,0],[8,0],[0,-8],[0,8],[-8,-8],[8,-8],[-8,8],[8,8],[-16,0],[16,0]];
     for (const place of ordered) {
       const label = this.labels.get(place.id);
-      const visible = (!place.signageOnly || place.id===this.selected) && place.id!==this.currentLocation && (this.filter==='all' || this.filter===place.category || place.id===this.selected) && (place.priority < (compact ? 12:19) || this.camera.zoom>1.6 || this.filter!=='all' || place.id===this.selected);
-      if (!visible) { label.hidden = true; continue; }
+      const dormLayout=dormLayouts.get(place.id);
+      if(dormLayout){
+        label.hidden=false;
+        label.style.left=`${dormLayout.x}px`;label.style.top=`${dormLayout.y}px`;
+        continue;
+      }
       const position = new T.Vector3(place.position[0],Math.max(place.bounds.max[1]+6,8),place.position[2]).project(this.camera);
       const x = (position.x*.5+.5)*width, y=(-position.y*.5+.5)*height;
-      const box = {x:x-44,y:y-29,w:88,h:34};
-      const collision = occupied.some(other => box.x<other.x+other.w && box.x+box.w>other.x && box.y<other.y+other.h && box.y+box.h>other.y);
-      label.hidden = position.z < -1 || position.z > 1 || x<30 || x>width-30 || y<135 || y>height-40 || (collision && place.id!==this.selected);
-      if (!label.hidden) {
-        label.style.left = `${x}px`; label.style.top = `${y}px`;
+      let placed=false;
+      for (const [offsetX,offsetY] of place.category==='dorm'?dormOffsets:[[0,0]]) {
+        const labelX=x+offsetX,labelY=y+offsetY;
+        const box = place.category === 'dorm' ? {x:labelX-30,y:labelY-17,w:60,h:17} : {x:labelX-44,y:labelY-29,w:88,h:34};
+        const outside = position.z < -1 || position.z > 1 || labelX<30 || labelX>width-30 || labelY<135 || labelY>height-40;
+        const collision = occupied.some(other => box.x<other.x+other.w && box.x+box.w>other.x && box.y<other.y+other.h && box.y+other.h>other.y);
+        if(outside || (collision && place.id!==this.selected))continue;
+        label.hidden=false;
+        label.style.left = `${labelX}px`; label.style.top = `${labelY}px`;
         occupied.push(box);
+        placed=true;
+        break;
       }
+      if(!placed)label.hidden=true;
     }
   }
   resize() {

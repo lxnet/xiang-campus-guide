@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createAppServer } from '../server.mjs';
 
 const screenshot=name=>fileURLToPath(new URL(`../screenshots/${name}.png`,import.meta.url));
+const dormLabels=[['dorm1','一公寓'],['dorm2','二公寓'],['dorm3','三公寓'],['dorm4','四公寓'],['dorm5','五公寓'],['dorm6','六公寓'],['dorm7','七公寓'],['dorm8','八公寓'],['dorm9','九公寓']];
 
 test('desktop golden paths, failures, keyboard, privacy controls and mobile layout', {timeout:120000}, async t=>{
   const server=createAppServer({env:{}});
@@ -25,6 +26,27 @@ test('desktop golden paths, failures, keyboard, privacy controls and mobile layo
     await page.locator('#scene canvas').waitFor({state:'visible'});
     assert.equal(await page.locator('.place-item').count(),23);
     await page.screenshot({path:screenshot('desktop-home')});
+
+    await t.test('default 2.5D shows every dorm label without overlap',async()=>{
+      const audit=()=>page.locator('.map-label--compact').evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {name:node.getAttribute('aria-label').replace(/^查看/,''),hidden:node.hidden,x:r.x,y:r.y,width:r.width,height:r.height};}));
+      const assertNoOverlap=labels=>{
+        const overlaps=[];
+        for(let i=0;i<labels.length;i++)for(let j=i+1;j<labels.length;j++){
+          const a=labels[i],b=labels[j];
+          if(!a.hidden&&!b.hidden&&a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y)overlaps.push([a.name,b.name]);
+        }
+        assert.deepEqual(overlaps,[]);
+      };
+      await page.waitForFunction(()=>{const labels=[...document.querySelectorAll('.map-label--compact')];return labels.length===9&&labels.every(label=>!label.hidden);});
+      const labels=await audit();
+      assert.deepEqual(labels.map(label=>label.name),dormLabels.map(([,name])=>name));
+      assertNoOverlap(labels);
+      await page.screenshot({path:screenshot('2.5d-default-dorm-labels')});
+      await page.locator('#zoom-in').click();
+      await page.waitForFunction(()=>[...document.querySelectorAll('.map-label--compact')].every(label=>!label.hidden));
+      assertNoOverlap(await audit());
+      await page.locator('#reset-map').click();
+    });
 
     await t.test('manual current location drives routes and segment navigation',async()=>{
       await page.locator('#change-location').click();
@@ -303,6 +325,47 @@ test('desktop golden paths, failures, keyboard, privacy controls and mobile layo
   }finally{await context.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
+test('narrow 2.5D keeps every dorm label visible and tappable', {timeout:120000}, async t=>{
+  const server=createAppServer({env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  try{
+    for(const [width,height] of [[390,844],[320,844],[320,667]]){
+      await t.test(`${width}x${height} shows nine non-overlapping dorm labels with 44px touch areas`,async()=>{
+        const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+        const page=await context.newPage();const pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));
+        try{
+          await page.goto(origin);await page.locator('#model-loading').waitFor({state:'hidden'});
+          await page.waitForFunction(()=>{const labels=[...document.querySelectorAll('.map-label--compact')];return labels.length===9&&labels.every(label=>!label.hidden);});
+          const labels=await page.locator('.map-label--compact').evaluateAll(nodes=>nodes.map(node=>{
+            const rect=node.getBoundingClientRect(),before=getComputedStyle(node,'::before');
+            return {id:node.dataset.placeId,name:node.getAttribute('aria-label').replace(/^查看/,''),x:rect.x,y:rect.y,width:rect.width,height:rect.height,touchHeight:rect.height+Math.abs(parseFloat(before.top))+Math.abs(parseFloat(before.bottom))};
+          }));
+          assert.deepEqual(labels.map(label=>label.name),dormLabels.map(([,name])=>name));
+          const overlaps=[];
+          for(let i=0;i<labels.length;i++)for(let j=i+1;j<labels.length;j++){
+            const a=labels[i],b=labels[j];
+            if(a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y)overlaps.push([a.id,b.id]);
+          }
+          assert.deepEqual(overlaps,[]);
+          assert.ok(labels.every(label=>label.touchHeight>=44),JSON.stringify(labels));
+          await page.screenshot({path:screenshot(`2.5d-narrow-dorm-labels-${width}x${height}`)});
+          for(const [id,name] of dormLabels){
+            const rect=await page.locator(`.map-label[data-place-id="${id}"]`).boundingBox();
+            await page.touchscreen.tap(rect.x+rect.width/2,rect.y+rect.height/2);
+            assert.equal(await page.locator('#detail-content h2').innerText(),name,id);
+            await page.locator('#close-detail').tap();
+            await page.locator('#reset-map').tap();
+            await page.waitForFunction(()=>[...document.querySelectorAll('.map-label--compact')].every(label=>!label.hidden));
+          }
+          assert.deepEqual(pageErrors,[]);
+        }finally{await context.close();}
+      });
+    }
+  }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
 test('loading fallback and selections made before the GLB are preserved', {timeout:60000}, async t=>{
   const server=createAppServer({env:{}});
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -447,7 +510,19 @@ test('2D panning and tablet/short-viewport accessibility remain usable', {timeou
       try{
         await page.route('**/assets/campus.glb',route=>route.abort('failed'));
         await page.goto(origin);await page.locator('#model-loading').waitFor({state:'hidden'});await page.locator('#mode-2d').click();
+        for(const [id,name] of dormLabels){
+          const marker=page.locator(`#map-fallback [data-poi="${id}"]`);
+          assert.equal(await marker.count(),1,id);
+          assert.equal(await marker.locator('.fallback-label').textContent(),name,id);
+          assert.equal(await marker.locator('.fallback-label').isVisible(),true,id);
+        }
         await page.screenshot({path:screenshot('2d-pointer-map')});
+        for(const [id,name] of dormLabels){
+          const dot=await page.locator(`#map-fallback [data-poi="${id}"] .fallback-poi-dot`).boundingBox();
+          await page.mouse.click(dot.x+dot.width/2,dot.y+dot.height/2);
+          assert.equal(await page.locator('#detail-content h2').innerText(),name,id);
+          await page.locator('#close-detail').click();
+        }
         const hits=await page.locator('#map-fallback [data-poi]').evaluateAll(nodes=>nodes.map(node=>{const hit=node.querySelector('.fallback-poi-hit'),dot=node.querySelector('.fallback-poi-dot');return {id:node.dataset.poi,hit:[hit.getAttribute('cx'),hit.getAttribute('cy')],dot:[dot.getAttribute('cx'),dot.getAttribute('cy')]};}));
         assert.ok(hits.length>0);
         for(const poi of hits)assert.deepEqual(poi.hit,poi.dot,poi.id);
@@ -471,7 +546,16 @@ test('2D panning and tablet/short-viewport accessibility remain usable', {timeou
         try{
           await phone.route('**/assets/campus.glb',route=>route.abort('failed'));
           await phone.goto(origin);await phone.locator('#model-loading').waitFor({state:'hidden'});await phone.locator('#mode-2d').click();
+          for(const [id,name] of dormLabels){
+            const marker=phone.locator(`#map-fallback [data-poi="${id}"]`);
+            assert.equal(await marker.locator('.fallback-label').textContent(),name,id);
+            assert.equal(await marker.locator('.fallback-label').isVisible(),true,id);
+          }
           await phone.screenshot({path:screenshot(`2d-touch-map-${width}`)});
+          const dormDot=await phone.locator('#map-fallback [data-poi="dorm9"] .fallback-poi-dot').boundingBox();
+          await phone.touchscreen.tap(dormDot.x+dormDot.width/2,dormDot.y+dormDot.height/2);
+          assert.equal(await phone.locator('#detail-content h2').innerText(),'九公寓');
+          await phone.locator('#close-detail').click();
           for(const id of ['gate','eastgate']){
             const target=await phone.locator(`#map-fallback [data-poi="${id}"]`).evaluate(node=>{const dot=node.querySelector('.fallback-poi-dot'),box=dot.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2),hitCircle=node.querySelector('.fallback-poi-hit'),style=getComputedStyle(hitCircle);return {id:node.dataset.poi,name:node.getAttribute('aria-label').replace(/^查看/,''),receivesPointer:Boolean(hit&&node.contains(hit)),blockedBy:hit?.closest('[id],button,article')?.id||hit?.closest('[id],button,article')?.className||hit?.tagName,hitStroke:style.strokeWidth,vectorEffect:style.vectorEffect};});
             assert.equal(target.receivesPointer,true,JSON.stringify(target));
