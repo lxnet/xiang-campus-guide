@@ -16,16 +16,19 @@ npm start
 ```bash
 npm test
 npm run test:browser
+npm run test:model
 node --check src/app.js
 node --check src/scene.js
 node --check src/icons.js
 ```
 
-当前包含 30 项核心/服务端测试和 12 项浏览器测试。浏览器测试使用本机 Microsoft Edge 的无头模式，覆盖：
+当前包含 39 项核心/服务端测试、22 项浏览器测试和 13 项模型解析测试。浏览器测试使用本机 Microsoft Edge 的无头模式，覆盖：
 
 - 桌面 1440×960，以及手机 375×812 和窄屏 320×812。
 - 搜索、地点详情、手选当前位置、手动路线起点、分段高亮、三类角色清单和本地问答。
+- 模型与坐标加载失败、加载前选择状态重放、在线请求上下文快照、异常响应回退，以及 2D 鼠标/触屏选点和有界拖动平移。
 - 键盘焦点、2D、大字模式、隐私说明、移动导航状态、44px 主要触控目标和横向溢出。
+- 800px 平板触控布局、721×500 矮屏纵向滚动，以及桌面 1440×960、手机 375×812 和窄屏 320×812。
 
 浏览器测试会在 `screenshots/` 生成桌面、手机和隐私弹窗截图；该目录不纳入 Git。自动化检查不能替代 NVDA/VoiceOver 人工验收，也不能证明道路或业务资料已经校方核验。
 
@@ -42,6 +45,11 @@ node --check src/icons.js
 5. 在实际辅助技术上完成屏幕阅读器人工测试，并记录模型加载性能。
 
 真实公开 URL、部署平台和回滚演练需要在选定托管平台后单独验收。
+
+## 第三方许可
+
+- Three.js r128：[MIT 许可全文](assets/vendor/THREE-LICENSE.txt)。
+- Manrope 字体：[SIL Open Font License 1.1](assets/fonts/OFL.txt)。
 
 ## 模型索引
 

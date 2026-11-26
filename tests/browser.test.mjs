@@ -156,6 +156,8 @@ test('desktop golden paths, failures, keyboard, privacy controls and mobile layo
       await page.locator('#about-button').click();
       assert.equal(await page.locator('#offline-button').count(),0);
       assert.equal(await page.locator('#offline-status').count(),0);
+      assert.equal(await page.locator('.source-reference a[href="./assets/vendor/THREE-LICENSE.txt"]').count(),1);
+      assert.equal(await page.locator('.source-reference a[href="./assets/fonts/OFL.txt"]').count(),1);
       assert.equal(await page.locator('#clear-local').isVisible(),true);
       await page.screenshot({path:screenshot('privacy-dialog')});
       const registrations=await page.evaluate(async()=>navigator.serviceWorker?(await navigator.serviceWorker.getRegistrations()).length:0);
@@ -299,4 +301,269 @@ test('desktop golden paths, failures, keyboard, privacy controls and mobile layo
     });
     assert.deepEqual(pageErrors,[]);    assert.deepEqual(consoleErrors.filter(message=>!message.includes('ERR_INTERNET_DISCONNECTED')),[]);
   }finally{await context.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('loading fallback and selections made before the GLB are preserved', {timeout:60000}, async t=>{
+  const server=createAppServer({env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  const pageErrors=[];
+  page.on('pageerror',error=>pageErrors.push(error.message));
+  const indexRequested=Promise.withResolvers();
+  const releaseIndex=Promise.withResolvers();
+  const modelRequested=Promise.withResolvers();
+  const releaseModel=Promise.withResolvers();
+  try{
+    await page.route('**/data/model-index.json',async route=>{
+      indexRequested.resolve();
+      await releaseIndex.promise;
+      await route.continue();
+    });
+    await page.route('**/assets/campus.glb',async route=>{
+      modelRequested.resolve();
+      await releaseModel.promise;
+      await route.continue();
+    });
+    await page.goto(origin,{waitUntil:'domcontentloaded'});
+    await indexRequested.promise;
+    assert.equal(await page.locator('#model-loading').isVisible(),true);
+    await page.locator('#loading-fallback').click();
+    assert.equal(await page.locator('#model-loading').isVisible(),false);
+    assert.equal(await page.locator('#mode-2d').getAttribute('aria-pressed'),'true');
+
+    releaseIndex.resolve();
+    await modelRequested.promise;
+    await page.locator('[data-place="dorm1"]').click();
+    assert.equal(await page.locator('[data-place="dorm1"]').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('.map-label.selected').getAttribute('aria-label'),'查看一公寓');
+    assert.equal(await page.locator('[data-building="dorm1"]').evaluate(node=>node.classList.contains('selected')),true);
+
+    releaseModel.resolve();
+    await page.waitForLoadState('networkidle');
+    await page.locator('#mode-3d').click();
+    assert.equal(await page.locator('#mode-3d').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#scene canvas').isVisible(),true);
+    assert.equal(await page.locator('.map-label.selected').getAttribute('aria-label'),'查看一公寓');
+    await page.screenshot({path:screenshot('loading-state-replay')});
+    assert.deepEqual(pageErrors,[]);
+  }finally{
+    releaseIndex.resolve();releaseModel.resolve();
+    await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test('coordinate and GLB failures leave an explicit usable 2D state', {timeout:60000}, async t=>{
+  const server=createAppServer({env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  const pageErrors=[];
+  try{
+    const noIndex=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+    noIndex.on('pageerror',error=>pageErrors.push(error.message));
+    await noIndex.route('**/data/model-index.json',route=>route.abort('failed'));
+    await noIndex.goto(origin);
+    await noIndex.locator('#model-loading').waitFor({state:'hidden'});
+    assert.equal(await noIndex.locator('#mode-2d').getAttribute('aria-pressed'),'true');
+    assert.equal(await noIndex.locator('#map-fallback').isVisible(),true);
+    assert.match(await noIndex.locator('#map-fallback').innerText(),/模型坐标暂时无法加载/);
+    assert.equal(await noIndex.locator('.place-item').count(),23);
+    await noIndex.close();
+
+    const noModel=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+    noModel.on('pageerror',error=>pageErrors.push(error.message));
+    await noModel.route('**/assets/campus.glb',route=>route.abort('failed'));
+    await noModel.goto(origin);
+    await noModel.locator('#map-fallback').waitFor({state:'visible'});
+    assert.equal(await noModel.locator('#model-loading').isVisible(),false);
+    assert.equal(await noModel.locator('#mode-2d').getAttribute('aria-pressed'),'true');
+    await noModel.locator('[data-place="dorm1"]').click();
+    assert.match(await noModel.locator('#detail-content').innerText(),/一公寓/);
+    await noModel.screenshot({path:screenshot('model-failure-fallback')});
+    await noModel.close();
+    assert.deepEqual(pageErrors,[]);
+  }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('online assistant snapshots context and recovers from malformed responses', {timeout:60000}, async t=>{
+  const server=createAppServer({env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  const pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));
+  const requested=Promise.withResolvers();const release=Promise.withResolvers();
+  let responseMode='delay';
+  try{
+    await page.route('**/assets/campus.glb',route=>route.abort('failed'));
+    await page.route('**/api/status',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({online:true})}));
+    await page.route('**/api/assistant',async route=>{
+      if(responseMode==='delay'){
+        requested.resolve();await release.promise;await route.abort('failed');return;
+      }
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({text:'格式损坏的在线回答',sources:[null],actions:[null,{type:'preview_route',from:'gate',to:'dining'}]})});
+    });
+    await page.goto(origin);
+    await page.waitForFunction(()=>document.querySelector('#assistant-mode').textContent.includes('在线 AI'));
+    await t.test('failed online requests use the selected place captured at send time',async()=>{
+      await page.locator('[data-place="duxue"]').click();await page.locator('#close-detail').click();await page.locator('#chat-fab').click();
+      await page.locator('#chat-input').fill('这里有哪些已确认的信息？');await page.locator('#chat-send').click();await requested.promise;
+      await page.locator('[data-place="dining"]').click();
+      release.resolve();
+      await page.waitForFunction(()=>document.querySelector('#chat-messages').lastElementChild.classList.contains('assistant'));
+      const reply=page.locator('.chat-message.assistant').last();
+      assert.match(await reply.innerText(),/笃学楼/);
+      assert.doesNotMatch(await reply.innerText(),/软件餐厅/);
+      assert.match(await reply.innerText(),/在线服务不可用/);
+      assert.equal(await page.locator('#chat-send').isDisabled(),false);
+    });
+    await t.test('malformed source entries fall back without page errors or a stuck send button',async()=>{
+      await page.locator('#close-detail').click();await page.locator('#chat-fab').click();
+      responseMode='malformed';
+      const count=await page.locator('#chat-messages .chat-message').count();
+      await page.locator('#chat-input').fill('正门到食堂怎么走？');await page.locator('#chat-send').click();
+      await page.waitForFunction(expected=>document.querySelectorAll('#chat-messages .chat-message').length>expected,count);
+      assert.match(await page.locator('.chat-message.assistant').last().innerText(),/在线服务不可用/);
+      assert.match(await page.locator('.chat-message.assistant').last().innerText(),/不是实际导航/);
+      assert.equal(await page.locator('#chat-send').isDisabled(),false);
+      assert.deepEqual(pageErrors,[]);
+    });
+  }finally{
+    release.resolve();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test('2D panning and tablet/short-viewport accessibility remain usable', {timeout:90000}, async t=>{
+  const server=createAppServer({env:{}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  try{
+    await t.test('2D mouse and touch taps select real POIs while drags do not',async()=>{
+      const context=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+      const page=await context.newPage();const pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));
+      try{
+        await page.route('**/assets/campus.glb',route=>route.abort('failed'));
+        await page.goto(origin);await page.locator('#model-loading').waitFor({state:'hidden'});await page.locator('#mode-2d').click();
+        await page.screenshot({path:screenshot('2d-pointer-map')});
+        const hits=await page.locator('#map-fallback [data-poi]').evaluateAll(nodes=>nodes.map(node=>{const hit=node.querySelector('.fallback-poi-hit'),dot=node.querySelector('.fallback-poi-dot');return {id:node.dataset.poi,hit:[hit.getAttribute('cx'),hit.getAttribute('cy')],dot:[dot.getAttribute('cx'),dot.getAttribute('cy')]};}));
+        assert.ok(hits.length>0);
+        for(const poi of hits)assert.deepEqual(poi.hit,poi.dot,poi.id);
+        for(const id of ['gate','eastgate']){
+          const target=await page.locator(`#map-fallback [data-poi="${id}"]`).evaluate(node=>{const dot=node.querySelector('.fallback-poi-dot'),box=dot.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);return {id:node.dataset.poi,name:node.getAttribute('aria-label').replace(/^查看/,''),receivesPointer:Boolean(hit&&node.contains(hit)),blockedBy:hit?.closest('[id],button,article')?.id||hit?.closest('[id],button,article')?.className||hit?.tagName};});
+          assert.equal(target.receivesPointer,true,JSON.stringify(target));
+          await page.locator(`#map-fallback [data-poi="${id}"] .fallback-poi-dot`).click();
+          assert.equal(await page.locator('#detail-content h2').innerText(),target.name);
+          await page.screenshot({path:screenshot(`2d-pointer-selection-${id}`)});
+          await page.locator('#close-detail').click();
+        }
+        const host=await page.locator('#map-fallback').boundingBox();
+        const x=host.x+host.width/2,y=host.y+host.height/2;
+        await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x-120,y,{steps:6});await page.mouse.up();
+        assert.equal(await page.locator('#detail-panel').isVisible(),false);
+        assert.deepEqual(pageErrors,[]);
+      }finally{await context.close();}
+      for(const width of [390,320]){
+        const touchContext=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+        const phone=await touchContext.newPage();const phoneErrors=[];phone.on('pageerror',error=>phoneErrors.push(error.message));
+        try{
+          await phone.route('**/assets/campus.glb',route=>route.abort('failed'));
+          await phone.goto(origin);await phone.locator('#model-loading').waitFor({state:'hidden'});await phone.locator('#mode-2d').click();
+          await phone.screenshot({path:screenshot(`2d-touch-map-${width}`)});
+          for(const id of ['gate','eastgate']){
+            const target=await phone.locator(`#map-fallback [data-poi="${id}"]`).evaluate(node=>{const dot=node.querySelector('.fallback-poi-dot'),box=dot.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2),hitCircle=node.querySelector('.fallback-poi-hit'),style=getComputedStyle(hitCircle);return {id:node.dataset.poi,name:node.getAttribute('aria-label').replace(/^查看/,''),receivesPointer:Boolean(hit&&node.contains(hit)),blockedBy:hit?.closest('[id],button,article')?.id||hit?.closest('[id],button,article')?.className||hit?.tagName,hitStroke:style.strokeWidth,vectorEffect:style.vectorEffect};});
+            assert.equal(target.receivesPointer,true,JSON.stringify(target));
+            assert.equal(target.hitStroke,'44px');
+            assert.equal(target.vectorEffect,'non-scaling-stroke');
+            await phone.locator(`#map-fallback [data-poi="${id}"] .fallback-poi-dot`).tap();
+            assert.equal(await phone.locator('#detail-content h2').innerText(),target.name);
+            await phone.screenshot({path:screenshot(`2d-touch-selection-${width}-${id}`)});
+            await phone.locator('#close-detail').click();
+          }
+          await phone.locator('#zoom-in').tap();await phone.locator('#zoom-in').tap();
+          const host=await phone.locator('#map-fallback').boundingBox();
+          const x=host.x+host.width/2,y=host.y+host.height/2;
+          const cdp=await touchContext.newCDPSession(phone);
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-80,y,id:1}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          assert.equal(await phone.locator('#detail-panel').isVisible(),false);
+          assert.notEqual(await phone.locator('#map-fallback svg').evaluate(node=>node.style.transform),'');
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:2}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+60,y,id:2}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+          assert.equal(await phone.locator('#map-fallback').evaluate(node=>node.classList.contains('is-panning')),false);
+          await phone.locator('#reset-map').tap();
+          await phone.locator('#map-fallback [data-poi="eastgate"] .fallback-poi-dot').tap();
+          assert.equal(await phone.locator('#detail-content h2').innerText(),'学校东门');
+          assert.deepEqual(phoneErrors,[]);
+        }finally{await touchContext.close();}
+      }
+    });
+    await t.test('zoomed 2D maps can be dragged and keyboard-panned within bounds',async()=>{
+      const context=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+      const page=await context.newPage();const pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));
+      try{
+        await page.route('**/assets/campus.glb',route=>route.abort('failed'));
+        await page.goto(origin);await page.locator('#model-loading').waitFor({state:'hidden'});
+        for(let i=0;i<3;i++)await page.locator('#zoom-in').click();
+        const before=await page.evaluate(()=>{
+          const host=document.querySelector('#map-fallback').getBoundingClientRect();
+          const target=[...document.querySelectorAll('#map-fallback [data-poi]')].map(node=>{const r=node.getBoundingClientRect();return {id:node.dataset.poi,right:r.right,left:r.left,top:r.top,bottom:r.bottom};}).sort((a,b)=>b.right-a.right)[0];
+          return {host:{left:host.left,right:host.right,top:host.top,bottom:host.bottom,width:host.width,height:host.height},target};
+        });
+        assert.ok(before.target.right>before.host.right,JSON.stringify(before));
+        const x=before.host.left+before.host.width/2,y=before.host.top+before.host.height/2;
+        await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x-240,y,{steps:8});await page.mouse.up();
+        const after=await page.locator(`#map-fallback [data-poi="${before.target.id}"]`).boundingBox();
+        assert.ok(after.x+after.width<=before.host.right+1,JSON.stringify({before,after}));
+        assert.notEqual(await page.locator('#map-fallback svg').evaluate(node=>node.style.transform),'');
+        await page.screenshot({path:screenshot('2d-panned-map')});
+        await page.locator('#reset-map').click();
+        for(let i=0;i<2;i++)await page.locator('#zoom-in').click();
+        await page.locator('#scene').focus();await page.keyboard.press('ArrowLeft');
+        assert.match(await page.locator('#map-fallback svg').evaluate(node=>node.style.transform),/translate\(-/);
+        await page.locator('#reset-map').click();
+        assert.equal(await page.locator('#map-fallback svg').evaluate(node=>node.style.transform),'');
+        assert.deepEqual(pageErrors,[]);
+      }finally{await context.close();}
+    });
+    await t.test('800px coarse-pointer large text keeps controls visible and at least 44px',async()=>{
+      const context=await browser.newContext({viewport:{width:800,height:900},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+      const page=await context.newPage();const pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));
+      try{
+        await page.route('**/assets/campus.glb',route=>route.abort('failed'));
+        await page.goto(origin);await page.locator('#model-loading').waitFor({state:'hidden'});
+        assert.equal(await page.locator('#font-button').isVisible(),true);
+        await page.locator('#font-button').click();
+        const audit=await page.evaluate(()=>({
+          width:innerWidth,scroll:document.documentElement.scrollWidth,
+          small:[...document.querySelectorAll('a,button,input,select,textarea')].filter(el=>{
+            const r=el.getBoundingClientRect(),style=getComputedStyle(el);
+            return r.width>0&&r.height>0&&style.visibility!=='hidden'&&(r.width<44||r.height<44)&&!el.classList.contains('map-label')&&!el.matches('[data-step]');
+          }).map(el=>{const r=el.getBoundingClientRect();return {id:el.id||el.className,width:r.width,height:r.height};})
+        }));
+        assert.ok(audit.scroll<=audit.width,JSON.stringify(audit));
+        assert.deepEqual(audit.small,[]);
+        await page.screenshot({path:screenshot('tablet-large-text')});
+        assert.deepEqual(pageErrors,[]);
+      }finally{await context.close();}
+    });
+    await t.test('721px by 500px desktop layouts can scroll to the footer',async()=>{
+      const context=await browser.newContext({viewport:{width:721,height:500},reducedMotion:'reduce'});
+      const page=await context.newPage();
+      try{
+        await page.route('**/assets/campus.glb',route=>route.abort('failed'));
+        await page.goto(origin);await page.locator('#model-loading').waitFor({state:'hidden'});
+        const dimensions=await page.evaluate(()=>({height:innerHeight,scroll:document.documentElement.scrollWidth,width:innerWidth,scrollHeight:document.documentElement.scrollHeight}));
+        assert.ok(dimensions.scrollHeight>dimensions.height,JSON.stringify(dimensions));
+        assert.ok(dimensions.scroll<=dimensions.width,JSON.stringify(dimensions));
+        await page.mouse.move(360,250);await page.mouse.wheel(0,800);
+        await page.waitForFunction(()=>window.scrollY>0);
+        await page.screenshot({path:screenshot('short-viewport-scroll')});
+      }finally{await context.close();}
+    });
+  }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

@@ -8,6 +8,7 @@
     "start": "node server.mjs",
     "test": "node --test tests/core.test.mjs tests/server.test.mjs",
     "test:browser": "node --test tests/browser.test.mjs",
+    "test:model": "python -B -m unittest discover -s tests -p extract_model_test.py",
     "index-model": "python scripts/extract_model.py assets/campus.glb data/model-index.json"
   },
   "engines": {

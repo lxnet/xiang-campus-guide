@@ -18,7 +18,12 @@ export class CampusScene {
     this.path = [];
     this.labels = new Map();
     this.disposed = false;
+    this.fallbackZoom = 1;
+    this.fallbackPan = { x:0, y:0 };
+    this.fallbackDrag = null;
+    this.suppressFallbackClick = null;
     this.makeFallback();
+    this.bindFallbackPanning();
     this.makeLabels();
   }
   async init() {
@@ -64,10 +69,17 @@ export class CampusScene {
       });
       this.container.addEventListener('keydown',event => {
         if (event.target !== this.container) return;
-        const moves = { ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,-15],ArrowDown:[0,15] };
+        const moves = { ArrowLeft:[-30,0],ArrowRight:[30,0],ArrowUp:[0,-30],ArrowDown:[0,30] };
+        if (this.mode==='2d') {
+          if (moves[event.key]) { event.preventDefault(); this.panFallback(...moves[event.key]); }
+          if (event.key === '+' || event.key === '=') { event.preventDefault(); this.zoom(1.2); }
+          if (event.key === '-') { event.preventDefault(); this.zoom(1/1.2); }
+          return;
+        }
+        if(!this.camera)return;
         if (moves[event.key]) {
           event.preventDefault();
-          const [x,z] = moves[event.key];
+          const [x,z] = moves[event.key].map(value=>value/2);
           this.camera.position.x += x; this.camera.position.z += z;
           this.controls.target.x += x; this.controls.target.z += z;
           this.controls.update(); this.render();
@@ -79,6 +91,10 @@ export class CampusScene {
         this.model = gltf.scene;
         this.prepareModel();
         this.scene.add(this.model);
+        this.select(this.selected,false);
+        this.setCurrentLocation(this.currentLocation);
+        this.setFilter(this.filter);
+        this.setMode(this.mode);
         this.render();
         resolve();
       }, event => {
@@ -163,12 +179,68 @@ export class CampusScene {
       const {min,max} = place.bounds;
       return `<rect class="fallback-building" data-building="${place.id}" x="${min[0]}" y="${min[2]}" width="${max[0]-min[0]}" height="${max[2]-min[2]}" rx="2"/>`;
     }).join('');
-    const labels = this.catalog.filter(p => p.priority < 19).map(place => `<g class="fallback-poi" data-poi="${place.id}" role="button" tabindex="0" aria-label="查看${escapeHtml(place.name)}"><circle cx="${place.position[0]}" cy="${place.position[2]}" r="4"/><text class="fallback-label" x="${place.position[0]}" y="${place.position[2]-11}" text-anchor="middle">${escapeHtml(place.name)}</text></g>`).join('');
+    const labels = this.catalog.filter(p => p.priority < 19).map(place => `<g class="fallback-poi" data-poi="${place.id}" role="button" tabindex="0" aria-label="查看${escapeHtml(place.name)}"><circle class="fallback-poi-hit" cx="${place.position[0]}" cy="${place.position[2]}" r="22"/><circle class="fallback-poi-dot" cx="${place.position[0]}" cy="${place.position[2]}" r="4"/><text class="fallback-label" x="${place.position[0]}" y="${place.position[2]-11}" text-anchor="middle">${escapeHtml(place.name)}</text></g>`).join('');
     this.fallbackHost.innerHTML = `<svg viewBox="${groundBounds.x} ${groundBounds.z} ${groundBounds.width} ${groundBounds.height}" aria-label="按模型坐标绘制的校园平面图，道路为示意" role="img"><rect x="-254" y="-182" width="529" height="402" rx="7" fill="#e2e9d8" stroke="#cbd6be"/>${roads}<rect x="-31" y="35" width="92" height="120" rx="40" fill="#e5d4b8"/><rect x="-22" y="45" width="74" height="100" rx="30" fill="#bdd1a1"/>${buildings}<path id="fallback-route" class="fallback-route"/><path id="fallback-active-route" class="fallback-active-route"/><g id="fallback-current-location" class="fallback-current-location" hidden><circle r="8"/><circle r="3"/><text y="-13" text-anchor="middle">我在这里</text></g>${labels}</svg>`;
+    this.fallbackSvg=this.fallbackHost.querySelector('svg');
     this.fallbackHost.querySelectorAll('[data-poi]').forEach(node => {
       node.addEventListener('click',() => this.onSelect(node.dataset.poi));
       node.addEventListener('keydown',event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.onSelect(node.dataset.poi); } });
     });
+  }
+  bindFallbackPanning() {
+    const host=this.fallbackHost;
+    host.addEventListener('pointerdown',event=>{
+      if(this.mode!=='2d'||!event.isPrimary||event.button!==0)return;
+      this.suppressFallbackClick=null;
+      this.fallbackDrag={id:event.pointerId,x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,moved:false};
+    });
+    host.addEventListener('pointermove',event=>{
+      const drag=this.fallbackDrag;
+      if(!drag||drag.id!==event.pointerId)return;
+      if(!drag.moved&&Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY)>4){
+        drag.moved=true;
+        host.classList.add('is-panning');
+        host.setPointerCapture(event.pointerId);
+      }
+      if(!drag.moved)return;
+      this.panFallback(event.clientX-drag.x,event.clientY-drag.y);
+      drag.x=event.clientX;drag.y=event.clientY;
+    });
+    const finish=event=>{
+      const drag=this.fallbackDrag;
+      if(!drag||drag.id!==event.pointerId)return;
+      if(drag.moved&&event.type==='pointerup')this.suppressFallbackClick=event.pointerId;
+      this.fallbackDrag=null;
+      host.classList.remove('is-panning');
+      if(host.hasPointerCapture(event.pointerId))host.releasePointerCapture(event.pointerId);
+    };
+    host.addEventListener('pointerup',finish);
+    host.addEventListener('pointercancel',finish);
+    host.addEventListener('pointerleave',()=>{
+      if(this.fallbackDrag&&!this.fallbackDrag.moved)this.fallbackDrag=null;
+    });
+    host.addEventListener('click',event=>{
+      if(this.suppressFallbackClick!==event.pointerId)return;
+      event.preventDefault();event.stopPropagation();this.suppressFallbackClick=null;
+    },true);
+  }
+  renderFallbackView() {
+    const svg=this.fallbackSvg;
+    if(!svg)return;
+    const maxX=Math.max(0,(svg.clientWidth*this.fallbackZoom-this.fallbackHost.clientWidth)/2);
+    const maxY=Math.max(0,(svg.clientHeight*this.fallbackZoom-this.fallbackHost.clientHeight)/2);
+    this.fallbackPan.x=Math.max(-maxX,Math.min(maxX,this.fallbackPan.x));
+    this.fallbackPan.y=Math.max(-maxY,Math.min(maxY,this.fallbackPan.y));
+    svg.style.transform=this.fallbackZoom===1&&this.fallbackPan.x===0&&this.fallbackPan.y===0?'':`translate(${this.fallbackPan.x}px, ${this.fallbackPan.y}px) scale(${this.fallbackZoom})`;
+  }
+  panFallback(x,y) {
+    if(this.mode!=='2d')return;
+    this.fallbackPan.x+=x;this.fallbackPan.y+=y;
+    this.renderFallbackView();
+  }
+  resetFallbackView() {
+    this.fallbackZoom=1;this.fallbackPan={x:0,y:0};
+    this.renderFallbackView();
   }
   updateLabels() {
     if (!this.camera || this.mode !== '3d') return;
@@ -216,6 +288,7 @@ export class CampusScene {
     this.camera.top=half; this.camera.bottom=-half;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width,height);
+    if(this.mode==='2d')this.renderFallbackView();
     this.render();
   }
   render() {
@@ -225,6 +298,7 @@ export class CampusScene {
     this.updateLabels();
   }
   reset() {
+    this.resetFallbackView();
     if (!this.camera) return;
     this.angle=0;
     this.camera.position.set(400,650,740);
@@ -236,7 +310,7 @@ export class CampusScene {
   zoom(factor) {
     if (this.mode==='2d') {
       this.fallbackZoom=Math.max(.8,Math.min(2,(this.fallbackZoom||1)*factor));
-      this.fallbackHost.querySelector('svg').style.transform=`scale(${this.fallbackZoom})`;
+      this.renderFallbackView();
       return;
     }
     if (!this.camera) return;
@@ -313,15 +387,16 @@ export class CampusScene {
     this.render();
   }
   get modelReady() {
-    return Boolean(this.marker) && !this.renderer.getContext().isContextLost();
+    return Boolean(this.marker && this.renderer && !this.renderer.getContext().isContextLost());
   }
   setMode(mode) {
     this.mode=mode;
     const flat=mode==='2d';
+    this.container.parentElement.dataset.mode=mode;
     this.fallbackHost.hidden=!flat;
     this.labelsHost.hidden=flat;
     if (this.renderer) this.renderer.domElement.hidden=flat;
-    if (flat) document.querySelector('#model-loading').hidden=true;
+    if (flat) { document.querySelector('#model-loading').hidden=true; this.renderFallbackView(); }
     this.render();
   }
   pick(event) {
