@@ -105,7 +105,7 @@ test('public route previews explicitly remain unverified',()=>{
   assert.equal(previewRoute(get('gate'),get('duxue'),'accessible').reason,'accessibility-unverified');
   assert.equal(previewRoute(get('gate'),get('library-sign')).reason,'signage-only');
   assert.equal(previewRoute(get('gate'),get('gate')).reason,'same-place');
-  assert.deepEqual(previewRoute(get('gymnastics'),get('dining')),{ok:false,reason:'shared-demo-node'});
+  assert.deepEqual(previewRoute(get('dorm7'),get('dining')),{ok:false,reason:'shared-demo-node'});
   assert.equal(findRoute(demoGraph,'gate','academic-center').ok,false);
 });
 const graph={nodes:['a','b','c'].map(id=>({id})),edges:[{from:'a',to:'b',cost:1,verified:true,stepFree:true},{from:'b',to:'c',cost:1,verified:true,stepFree:true},{from:'a',to:'c',cost:5,verified:true,stepFree:true}]};
