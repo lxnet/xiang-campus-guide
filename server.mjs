@@ -9,6 +9,9 @@ import { answerQuestion, validAction, hasContextualReference, asksForModelProven
 import { places, knowledge } from './data/campus.js';
 
 const PROJECT_ROOT = path.dirname(fileURLToPath(import.meta.url));
+// Native realpath expands Windows 8.3 short names (ROMANT~1 -> Romanticism) so the root and
+// per-request file realpaths share one canonical form; plain realpathSync can leave them mixed.
+const canonicalDir = realpathSync.native ?? realpathSync;
 const MAX_BODY = 8192;
 const MAX_COMPLETION = 65536;
 const RATE_WINDOW = 60_000;
@@ -405,7 +408,7 @@ async function onlineAnswer(input, local, config, fetchImpl, signal) {
 
 // Online status indicates configuration, not provider availability.
 export function createAppServer({ rootDir = PROJECT_ROOT, env = process.env, fetchImpl = globalThis.fetch, now = Date.now, upstreamTimeoutMs = 8000 } = {}) {
-  const root = realpathSync(rootDir);
+  const root = canonicalDir(rootDir);
   const config = onlineConfig(env);
   if (!Number.isInteger(upstreamTimeoutMs) || upstreamTimeoutMs < 1 || upstreamTimeoutMs > 60_000) throw new Error('Invalid upstream timeout.');
   const rateLimit = createRateLimiter(now);

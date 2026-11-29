@@ -24,7 +24,7 @@ test('desktop golden paths, failures, keyboard, privacy controls and mobile layo
     await page.goto(origin);
     await page.locator('#model-loading').waitFor({state:'hidden'});
     await page.locator('#scene canvas').waitFor({state:'visible'});
-    assert.equal(await page.locator('.place-item').count(),23);
+    assert.equal(await page.locator('.place-item').count(),22);
     await page.screenshot({path:screenshot('desktop-home')});
 
     await t.test('default 2.5D shows every dorm label without overlap',async()=>{
@@ -119,7 +119,7 @@ test('desktop golden paths, failures, keyboard, privacy controls and mobile layo
       await page.locator('#route-end').selectOption('gate');
       await page.locator('#route-start').selectOption('gate');await page.locator('#route-end').selectOption('library-sign');await page.locator('#calculate-route').click();
       assert.match(await page.locator('#route-result').innerText(),/仅确认模型标牌/);
-      await page.locator('#route-start').selectOption('gymnastics');
+      await page.locator('#route-start').selectOption('dorm7');
       await page.locator('#route-end').selectOption('dining');
       await page.locator('#calculate-route').click();
       assert.match(await page.locator('#route-result').innerText(),/共用一个示意连接点/);
@@ -432,7 +432,7 @@ test('coordinate and GLB failures leave an explicit usable 2D state', {timeout:6
     assert.equal(await noIndex.locator('#mode-2d').getAttribute('aria-pressed'),'true');
     assert.equal(await noIndex.locator('#map-fallback').isVisible(),true);
     assert.match(await noIndex.locator('#map-fallback').innerText(),/模型坐标暂时无法加载/);
-    assert.equal(await noIndex.locator('.place-item').count(),23);
+    assert.equal(await noIndex.locator('.place-item').count(),22);
     await noIndex.close();
 
     const noModel=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
