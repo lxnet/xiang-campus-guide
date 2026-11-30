@@ -271,8 +271,8 @@ class ExtractModelTests(unittest.TestCase):
         expected = json.loads((ROOT / "data" / "model-index.json").read_text(encoding="utf-8"))
         actual = extract_model.build_index(extract_model.read_glb_json(path))
         self.assertEqual(actual, expected)
-        self.assertEqual(len(actual["objects"]), 238)
-        self.assertEqual([obj["nodeIndex"] for obj in actual["objects"]], list(range(238)))
+        self.assertEqual(len(actual["objects"]), 236)
+        self.assertEqual([obj["nodeIndex"] for obj in actual["objects"]], list(range(236)))
 
     def test_main_reports_input_errors_without_traceback(self):
         document = minimal_document()

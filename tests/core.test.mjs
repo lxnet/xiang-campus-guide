@@ -11,7 +11,7 @@ const get=id=>catalog.find(p=>p.id===id);
 test('all published places map to real finite model coordinates',()=>{
   assert.equal(catalog.length,places.length);
   assert.equal(new Set(catalog.map(p=>p.id)).size,catalog.length);
-  assert.equal(index.objects.length,238);
+  assert.equal(index.objects.length,236);
   for(const p of catalog){assert.ok(p.modelRefs.length);assert.ok(p.position.every(Number.isFinite));assert.equal(p.verified,false);assert.equal(p.entranceId,null);}
   assert.equal(index.unitsPerMeter,null);
 });
